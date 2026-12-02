@@ -89,7 +89,7 @@ The check shows how many files would be new, replaced, removed or are already th
 
 - **Engine versions:** a warning when the pack is for a newer engine than the project (assets saved in a newer engine cannot be opened by an older one), and for plugins when the versions differ at all (their code is built for one engine version).
 - **Untidy packs:** a warning when the pack holds anything besides `Content` (only `Content` is installed; a `Config` folder may hold settings such as input mappings the pack expects), or puts more than one folder or loose files in `Content`, since such a pack can mix with or overwrite other packs' files. World Partition map data (`__ExternalActors__`, `__ExternalObjects__`) is expected for packs with maps and goes into the project's shared folders of the same name.
-- **Installing again:** files the earlier install put there and the new version no longer has are removed; files the project or other packs put in the same folders are never touched.
+- **Installing again:** files the earlier install put there and the new version no longer has are removed; files the project or other packs put in the same folders are never touched. JamFabSync remembers a fingerprint (SHA-1) of every file it installed, so files you changed in the project since (for example edited and saved in the editor) are listed with a warning before an update would replace or remove them.
 - **What stops it:** Unreal Editor having the project open, project files that another program is holding, not enough free space, or a download that is not finished.
 
 The install itself runs like the other jobs, with its progress in the status bar.

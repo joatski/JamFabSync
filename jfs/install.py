@@ -151,13 +151,33 @@ def same_file(a, b):
     if int(sa.st_mtime) == int(sb.st_mtime):        # copied by an earlier install: same time, same size
         return True
 
-    def digest(p):
-        h = hashlib.sha1()
-        with open(lp(p), "rb") as f:
-            for block in iter(lambda: f.read(1 << 20), b""):
-                h.update(block)
-        return h.digest()
-    return digest(a) == digest(b)
+    return sha1_of(a) == sha1_of(b)
+
+
+def sha1_of(path):
+    h = hashlib.sha1()
+    with open(lp(path), "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def file_facts(path, sha1=None):
+    """What the install record keeps of a file it wrote: {sha1, size, mtime}."""
+    st = os.stat(lp(path))
+    return {"sha1": sha1 or sha1_of(path), "size": st.st_size, "mtime": int(st.st_mtime)}
+
+
+def changed_since(path, facts):
+    """True when a file differs from what the install record says was written there. Size and time first;
+    the content is only read when those differ (opening and saving in the editor can touch the time alone)."""
+    try:
+        st = os.stat(lp(path))
+    except OSError:
+        return False                    # gone: nothing to overwrite
+    if st.st_size == facts.get("size") and int(st.st_mtime) == facts.get("mtime"):
+        return False
+    return sha1_of(path) != facts["sha1"]
 
 
 def locked(path):
@@ -260,17 +280,34 @@ def check_install(cfg, asset_id, project_path, item=None):
         else:
             update.append(rel)
     before = (read_json(installs_path(cfg), {}) or {}).get(install_key(uproject, asset_id)) or {}
+    earlier = before.get("files") or {}
     new = set(sources)
-    remove = sorted(r for r in before.get("files") or [] if r not in new and os.path.exists(lp(os.path.join(dest, r))))
-    report.update(add=add, update=update, same=same, remove=remove, installedBefore=before.get("when"),
-                  installedVersion=before.get("engineVersion"))
+    remove = sorted(r for r in earlier if r not in new and os.path.exists(lp(os.path.join(dest, r))))
+    # files changed in the project since the earlier install wrote them (e.g. edited and saved in the editor)
+    modified = sorted(r for r in update + remove if r in earlier and changed_since(os.path.join(dest, r), earlier[r]))
+    report.update(add=add, update=update, same=same, remove=remove, modified=modified,
+                  installedBefore=before.get("when"), installedVersion=before.get("engineVersion"))
     if before:
         note("Installed into this project before (%s, Unreal Engine %s)." % (before.get("when"),
                                                                              before.get("engineVersion")))
     if update or remove:
-        warn("%d files already in the project would be replaced and %d left from the earlier install removed."
-             % (len(update), len(remove)) if remove else
-             "%d files already in the project would be replaced." % len(update))
+        newer = len([r for r in update if r in earlier and r not in modified])
+        others = len([r for r in update if r not in earlier])
+        parts = []
+        if newer:
+            parts.append("%d files from the earlier install would be replaced with this version" % newer)
+        if others:
+            parts.append("%d files already in the project that this pack did not put there would be replaced"
+                         % others)
+        if remove:
+            parts.append("%d files the earlier install put there and this version no longer has would be removed"
+                         % len([r for r in remove if r not in modified]))
+        if parts:
+            warn("; ".join(parts) + ".")
+    if modified:
+        warn("%d files were changed in the project after they were installed (for example %s); installing "
+             "%s them, and those changes would be lost." % (len(modified), modified[0],
+                                                           "replaces or removes" if remove else "replaces"))
 
     # what would stop it
     running = editors_running(uproject)
@@ -306,14 +343,27 @@ def install(cfg, asset_id, project_path, expect, item=None):
            len(rep["remove"]), len(rep["same"])))
     PROGRESS.phase("Installing into " + rep["project"]["name"], total=len(todo) + len(rep["remove"]), unit="files")
     done = 0
+    written = {}
     for rel in todo:
         target = os.path.join(dest, rel)
         os.makedirs(lp(os.path.dirname(target)), exist_ok=True)
         tmp = target + PART
-        shutil.copy2(lp(os.path.join(src, rel)), lp(tmp))
+        h = hashlib.sha1()
+        with open(lp(os.path.join(src, rel)), "rb") as fin, open(lp(tmp), "wb") as fout:
+            for block in iter(lambda: fin.read(1 << 20), b""):
+                h.update(block)
+                fout.write(block)
+        shutil.copystat(lp(os.path.join(src, rel)), lp(tmp))
         os.replace(lp(tmp), lp(target))
+        written[rel] = file_facts(target, h.hexdigest())
         done += 1
         PROGRESS.step(done)
+    earlier = ((read_json(installs_path(cfg), {}) or {}).get(install_key(rep["project"]["path"], asset_id))
+               or {}).get("files") or {}
+    for rel in rep["same"]:                         # already in place: keep what was known, or work it out
+        facts = earlier.get(rel)
+        target = os.path.join(dest, rel)
+        written[rel] = facts if facts and not changed_since(target, facts) else file_facts(target)
     for rel in rep["remove"]:
         try:
             os.remove(lp(os.path.join(dest, rel)))
@@ -326,7 +376,7 @@ def install(cfg, asset_id, project_path, expect, item=None):
     installs[install_key(rep["project"]["path"], asset_id)] = {
         "project": rep["project"]["path"], "title": rep["title"], "engineVersion": rep["packEngine"],
         "where": rep["where"], "when": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "files": rep["add"] + rep["update"] + rep["same"]}
+        "files": {rel: written[rel] for rel in sorted(written)}}      # {path: {sha1, size, mtime}}
     write_json(path, installs)
     log("Installed. If the project is open in Unreal Editor, it picks up the new files; otherwise open the project.")
     return 0

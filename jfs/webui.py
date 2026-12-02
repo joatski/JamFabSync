@@ -236,7 +236,7 @@ def library_item(cfg, asset_id):
 def short_report(rep, limit=400):
     """An install check for the page: file lists cut to a readable length, with their full counts."""
     out = dict(rep)
-    for k in ("add", "update", "same", "remove"):
+    for k in ("add", "update", "same", "remove", "modified"):
         if k in rep:
             out[k + "Count"] = len(rep[k])
             out[k] = rep[k][:limit]

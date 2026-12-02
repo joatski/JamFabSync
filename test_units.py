@@ -3,6 +3,7 @@
 
     py -m unittest              (runs these and the end-to-end test in test_offline.py)
 """
+import hashlib
 import json
 import os
 import shutil
@@ -352,6 +353,23 @@ class Install(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(content, "Maps", "Zoo.umap")))
         with open(os.path.join(content, "Mine.uasset"), "rb") as f:
             self.assertEqual(f.read(), b"the project's own", "files the pack did not put there are left alone")
+
+    def test_files_changed_in_the_project_are_flagged(self):
+        self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 2, "update": 0, "remove": 0})
+        record = list(
+            json.load(open(self.ins.installs_path(self.cfg))).values())[0]
+        cat = record["files"]["PetZoo/Cat.uasset"]
+        self.assertEqual(cat["sha1"], hashlib.sha1(self.files["Content/PetZoo/Cat.uasset"]).hexdigest())
+        self.assertEqual(cat["size"], 300)
+        time.sleep(1.1)
+        self.put(os.path.join(self.project, "Content", "PetZoo", "Cat.uasset"), b"edited in the editor")
+        self.put(os.path.join(self.pack, "Content", "PetZoo", "Maps", "Zoo.umap"), b"a newer map")
+        r = self.check()
+        self.assertEqual(sorted(r["update"]), ["PetZoo/Cat.uasset", "PetZoo/Maps/Zoo.umap"])
+        self.assertEqual(r["modified"], ["PetZoo/Cat.uasset"], "only the file edited in the project")
+        text = " ".join(r["warnings"])
+        self.assertIn("1 files from the earlier install would be replaced with this version", text)
+        self.assertIn("1 files were changed in the project after they were installed", text)
 
     @unittest.skipUnless(os.name == "nt", "file locks as Windows has them")
     def test_files_in_use_stop_it(self):

@@ -243,7 +243,8 @@ async function check() {
       ...[["addCount", "new"], ["updateCount", "replaced"], ["removeCount", "removed"], ["sameCount", "already there"]]
         .map(([k, label]) => el("div", {}, el("b", {textContent: String(r[k])}), el("span", {textContent: label}))),
       el("div", {}, el("b", {textContent: size(r.bytes)}), el("span", {textContent: "to copy"}))));
-    for (const x of [fileList("Files replaced", r.update, r.updateCount), fileList("Files removed (from the earlier install)", r.remove, r.removeCount),
+    for (const x of [fileList("Changed in the project since they were installed (these changes would be lost)", r.modified, r.modifiedCount),
+                     fileList("Files replaced", r.update, r.updateCount), fileList("Files removed (from the earlier install)", r.remove, r.removeCount),
                      fileList("New files", r.add, r.addCount)]) if (x) box.append(x);
   }
   $("report").replaceChildren(box);
