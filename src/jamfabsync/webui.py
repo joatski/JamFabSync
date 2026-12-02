@@ -111,7 +111,7 @@ def open_in_browser(url):
 
 
 def page_with_data(name, data):
-    """One of the pages in jfs/pages, with the shared CSS and JS put in and data in place of /*DATA*/null."""
+    """One of the pages in src/jamfabsync/pages, with the shared CSS and JS put in and data in place of /*DATA*/null."""
     def text(n):
         with open(os.path.join(PAGES, n), encoding="utf-8") as f:
             return f.read()

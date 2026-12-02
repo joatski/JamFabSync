@@ -12,14 +12,18 @@
     py jamfabsync.py status           what is on disk
     py jamfabsync.py logout           revoke and forget a stored sign-in
 
-The code is in the jfs folder next to this file. See README.md.
+The code is in src/jamfabsync next to this file. See README.md.
 """
 import sys
 
 if sys.version_info < (3, 11):
     sys.exit("JamFabSync needs Python 3.11 or newer; this is Python %d.%d." % sys.version_info[:2])
 
-from jfs.commands import main
+import os
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
+
+from jamfabsync.commands import main  # noqa: E402  (after the path is set)
 
 if __name__ == "__main__":
     sys.exit(main())

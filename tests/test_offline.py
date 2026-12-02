@@ -22,23 +22,24 @@ import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "src"))      # the package lives in ../src
+
 import types
 import unittest
 
-import jfs.accounts
-import jfs.commands
-import jfs.core
-import jfs.download
-import jfs.fab
-import jfs.net
-import jfs.settings
-import jfs.webui
-from jfs import bps
+import jamfabsync.accounts
+import jamfabsync.commands
+import jamfabsync.core
+import jamfabsync.download
+import jamfabsync.fab
+import jamfabsync.net
+import jamfabsync.settings
+import jamfabsync.webui
+from jamfabsync import bps
 
 # One namespace with every module's names, for the tests below (patches go to the module that uses a name).
 app = types.SimpleNamespace()
-for _m in (jfs.core, jfs.net, jfs.settings, jfs.accounts, jfs.fab, jfs.download, jfs.webui, jfs.commands):
+for _m in (jamfabsync.core, jamfabsync.net, jamfabsync.settings, jamfabsync.accounts, jamfabsync.fab, jamfabsync.download, jamfabsync.webui, jamfabsync.commands):
     app.__dict__.update({k: v for k, v in vars(_m).items() if not k.startswith("__")})
 app.bps = bps
 
@@ -797,8 +798,8 @@ def window_test(cfg_path):
     win = app.Window(args)
     started = []
     real_stdout = sys.stdout
-    jfs.webui.OUTPUT = app.Output(real_stdout)
-    sys.stdout = jfs.webui.OUTPUT
+    jamfabsync.webui.OUTPUT = app.Output(real_stdout)
+    sys.stdout = jamfabsync.webui.OUTPUT
     page = app.LocalPage(win.routes())
     try:
         def get(path):
@@ -915,7 +916,7 @@ def window_test(cfg_path):
     finally:
         page.close()
         sys.stdout = real_stdout
-        jfs.webui.OUTPUT = None
+        jamfabsync.webui.OUTPUT = None
     os.remove(os.path.join(os.path.dirname(cfg_path), "out", ".jamfabsync", "selection.json"))
 
 
@@ -925,9 +926,9 @@ def settings_test(work, out, base):
     here = os.path.join(work, "tool")
     os.makedirs(here)
     for n in ("choose.html", "config.html", "gui.html"):
-        shutil.copy(os.path.join(jfs.core.PAGES, n), here)
-    real_here = jfs.settings.ROOT
-    jfs.settings.ROOT = here
+        shutil.copy(os.path.join(jamfabsync.core.PAGES, n), here)
+    real_here = jamfabsync.settings.ROOT
+    jamfabsync.settings.ROOT = here
     try:
         user_ini = app.user_settings_path()
         win = app.Window(app.build_parser().parse_args([]))
@@ -979,7 +980,7 @@ def settings_test(work, out, base):
             assert app.main(["status"]) == 2
         assert "Set the download folder" in buf.getvalue() and "jamfabsync.py config" in buf.getvalue()
     finally:
-        jfs.settings.ROOT = real_here
+        jamfabsync.settings.ROOT = real_here
 
 
 def clean_vault():

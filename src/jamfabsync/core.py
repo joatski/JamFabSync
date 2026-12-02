@@ -9,7 +9,8 @@ import sys
 import threading
 
 # The tool's folder (where jamfabsync.py is) and the folder of its web pages.
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# the folder with jamfabsync.py (this file is in src/jamfabsync/ below it)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PAGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pages")
 
 # How to run this tool, for messages: "py" picks the newest Python installed on Windows.

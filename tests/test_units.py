@@ -13,14 +13,17 @@ import time
 import unittest
 import warnings
 import zlib
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))  # ../src
+
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from jfs import bps
-from jfs.core import Fatal, HttpError, ItemError, describe, lp, safe_rel
-from jfs.download import read_manifest
-from jfs.fab import choose_version, extra_items, file_name, format_files
-from jfs.net import LAUNCHER_USER_AGENT, Net, user_agent
-from jfs.settings import DEFAULTS, defaults_text, load_settings, read_settings_file, settings_text
+from jamfabsync import bps
+from jamfabsync.core import Fatal, HttpError, ItemError, describe, lp, safe_rel
+from jamfabsync.download import read_manifest
+from jamfabsync.fab import choose_version, extra_items, file_name, format_files
+from jamfabsync.net import LAUNCHER_USER_AGENT, Net, user_agent
+from jamfabsync.settings import DEFAULTS, defaults_text, load_settings, read_settings_file, settings_text
 
 
 # Net keeps connections open per thread for reuse; in these short tests that only causes warnings.
@@ -124,7 +127,7 @@ class MatureListings(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir, True)
 
     def test_hidden_store_pages_are_not_refusals_and_are_noted(self):
-        from jfs.fab import add_store_details
+        from jamfabsync.fab import add_store_details
         cfg = dict(network(max_consecutive_refusals=2), endpoints={"fab": self.server.base})
         net = Net(cfg)
         net.refusal_gap = 0
@@ -270,7 +273,7 @@ class Library(unittest.TestCase):
         self.assertEqual([(i["assetId"], i["title"]) for i in items], [(uid, uid)])
 
     def test_estimated_size_from_earlier_lookups(self):
-        from jfs.webui import estimated_size
+        from jamfabsync.webui import estimated_size
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
         uid = "12345678-1234-1234-1234-1234567890ab"
@@ -297,7 +300,7 @@ class Install(unittest.TestCase):
     """Putting a downloaded pack into a project: checks first, then the copy, then an update."""
 
     def setUp(self):
-        from jfs import install as ins
+        from jamfabsync import install as ins
         self.ins = ins
         self.work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.work, True)

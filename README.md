@@ -289,14 +289,14 @@ py -m unittest
 
 This runs two sets of tests, both against fake local servers:
 
-- `test_offline.py` runs the whole tool in one ordered scenario against a fake Fab:
+- `tests/test_offline.py` runs the whole tool in one ordered scenario against a fake Fab:
   - signing in with a code, multiple accounts, sign-in storage and sign-out
   - version choice, pack sizes, and plans with the checklist and category filter
   - parallel downloads, resuming after a crash, and resuming a pack that was cut off partway
   - license details and `refresh`
   - the settings files and the settings page
   - the window: its jobs (and refusing a second one), output, status bar, checklist, and a rejected sign-in code
-- `test_units.py` checks single pieces:
+- `tests/test_units.py` checks single pieces:
   - refused requests (a burst counts once; repeated refusals stop the run)
   - redirect loops, resuming a file the server answers wrongly
   - damaged manifests, unsafe paths, files with the same name, long paths on network drives
@@ -311,9 +311,9 @@ It doesn't sign in to Epic for real or open pages in a browser. It ends with `OK
 |---|---|
 | `jamfabsync.py` | Start here: `py jamfabsync.py ...` |
 | `JamFabSync.cmd` | Double-click to open the window. |
-| `jfs/` | The code. `commands.py` (the commands), `webui.py` (the window and pages), `download.py` (packs, chunks, files), `install.py` (installing packs into projects), `fab.py` (library, formats, licenses, the plan), `accounts.py` (sign-in), `settings.py`, `net.py` (paced HTTP), `core.py` (shared basics), `bps.py` (reads Unreal Engine pack manifests and chunks). |
-| `jfs/pages/` | The window, the checklist and the settings page, with the CSS and JavaScript they share. |
-| `test_offline.py`, `test_units.py` | The tests (see [Tests](#tests)). |
+| `src/jamfabsync/` | The code, as a Python package. `commands.py` (the commands), `webui.py` (the window and pages), `download.py` (packs, chunks, files), `install.py` (installing packs into projects), `fab.py` (library, formats, licenses, the plan), `accounts.py` (sign-in), `settings.py`, `net.py` (paced HTTP), `core.py` (shared basics), `bps.py` (reads Unreal Engine pack manifests and chunks). |
+| `src/jamfabsync/pages/` | The window, the checklist and the settings page, with the CSS and JavaScript they share. |
+| `tests/` | The tests (see [Tests](#tests)). |
 | `docs/window.png` | Screenshot of the window, used in this README. |
 
 ## License
