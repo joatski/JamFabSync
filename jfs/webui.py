@@ -14,7 +14,7 @@ from .settings import check_config, load_config, load_settings, save_settings_fr
 from .accounts import account_label, list_accounts, login_with_pasted
 from .install import check_install, install, installed_in, recent_projects
 from .download import size_cache
-from .fab import choose_version, format_files, format_wanted, listing_uid, LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir
+from .fab import choose_version, format_files, format_wanted, listing_uid, LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir, pack_status
 
 
 HTML = "text/html; charset=utf-8"
@@ -165,6 +165,14 @@ def estimated_size(cfg, state_dir, item):
     return {"bytes": total, "complete": not unknown} if known else None
 
 
+def update_of(cfg, item, state):
+    """What kind of update Fab has for a downloaded pack: "build" (the seller uploaded a new build), "version"
+    (a version closer to your engine appeared) or None."""
+    pv, _, _ = choose_version(item, parse_version(cfg["target_engine_version"]), cfg["when_only_newer"])
+    return {"update": "build", "newer-version": "version"}.get(
+        pack_status(cfg, state.get("assets", {}).get(item["assetId"]), pv))
+
+
 def library_data(cfg, incomplete=()):
     """Everything in the signed-in accounts' libraries (as last read from Fab), with what of it is on disk,
     for the Library tab. Reads only saved data; makes no requests. incomplete: ids of unfinished downloads."""
@@ -205,7 +213,9 @@ def library_data(cfg, incomplete=()):
             "canInstall": bool(downloads and any(d["what"].startswith("Unreal Engine") for d in downloads)
                                and it.get("distributionMethod") != "COMPLETE_PROJECT"),
             "completeProject": it.get("distributionMethod") == "COMPLETE_PROJECT",
-            "installedIn": installed_in(cfg, it["assetId"]), "order": it.get("_order", 1e9),
+            "update": update_of(cfg, it, state),
+            "installedIn": installed_in(cfg, it["assetId"], state.get("assets", {}).get(it["assetId"])),
+            "order": it.get("_order", 1e9),
             "folder": os.path.basename(item_dir(cfg, it)) if os.path.isdir(lp(item_dir(cfg, it))) else None})
     return {"items": entries, "outputDir": cfg["output_dir"], "free": free_space(cfg["output_dir"]),
             "accounts": len(accounts)}
@@ -278,7 +288,9 @@ def checklist(cfg, state_dir, pending, many_accounts):
         thumb = thumbnail(it)
         ue = None
         if r["pv"] and not r["done"]:
-            ue = {"version": vstr(r["ev"]), "how": LABEL[r["reason"]], "size": r.get("ue_size")}
+            ue = {"version": vstr(r["ev"]), "size": r.get("ue_size"),
+                  "how": ("update to the one you have; only changed files are fetched. " if r.get("update") else "")
+                         + LABEL[r["reason"]]}
         entries.append({
             "id": it["assetId"], "title": it.get("title") or it["assetId"],
             "url": fab_url(it) if fab_url(it).startswith("https://") else None,
@@ -401,6 +413,7 @@ ACTIONS = {
     "list": ("List the library", ["list"]),
     "status": ("What is on disk", ["status"]),
     "retry-incomplete": ("Finish incomplete downloads", ["sync", "--incomplete"]),
+    "sync-updates": ("Download updates", ["sync", "--updates"]),
 }
 ACTIONS_BY_TITLE = {title: argv for title, argv in ACTIONS.values()}
 
@@ -509,16 +522,23 @@ class Window:
                 state = read_json(path, {"assets": {}}) if stamp else {"assets": {}}
                 recs = all_records(state)
                 self.disk = {"stamp": stamp, "downloads": len(recs), "bytes": sum(r.get("bytes", 0) for r in recs),
-                             "ids": {r.get("assetId") for r in recs if r.get("assetId")}}
+                             "ids": {r.get("assetId") for r in recs if r.get("assetId")}, "state": state}
             out["downloads"], out["bytes"] = self.disk["downloads"], self.disk["bytes"]
             # items in the libraries of the signed-in accounts, as last read from Fab
             libs = [os.path.join(state_dir, "library-%s.json" % safe_id(a["id"])) for a in out["accounts"]]
             lstamp = tuple(os.path.getmtime(lp(f)) if os.path.exists(lp(f)) else None for f in libs)
             if self.library.get("stamp") != lstamp:
-                ids = set()
+                ids, items = set(), []
                 for f in libs:
-                    ids |= {it.get("assetId") for it in read_json(f, []) if isinstance(it, dict)}
-                self.library = {"stamp": lstamp, "ids": ids - {None}}
+                    items += [it for it in read_json(f, []) if isinstance(it, dict) and it.get("assetId")]
+                ids = {it["assetId"] for it in items}
+                self.library = {"stamp": lstamp, "ids": ids, "items": items}
+            key = (lstamp, stamp, cfg["target_engine_version"], cfg["when_only_newer"])
+            if self.library.get("updatesFor") != key:
+                self.library["updatesFor"] = key
+                self.library["updates"] = len({it["assetId"] for it in self.library["items"]
+                                               if update_of(cfg, it, self.disk["state"])})
+            out["updates"] = self.library["updates"]
             if self.library["ids"]:
                 out["known"] = len(self.library["ids"])
                 out["itemsDownloaded"] = len(self.library["ids"] & self.disk["ids"])

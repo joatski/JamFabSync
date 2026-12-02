@@ -62,6 +62,28 @@ def choose_version(item, target, when_only_newer):
     return None, min(p[0] for p in pairs), "only-newer"
 
 
+def listed_build(cfg, pv):
+    """The build Fab lists for a version on our platform. It changes when the seller uploads a new one."""
+    for b in (pv or {}).get("buildVersions") or []:
+        if b.get("platform") == cfg["platform"]:
+            return b.get("buildVersion")
+    return None
+
+
+def pack_status(cfg, rec, pv):
+    """How a downloaded pack compares with what Fab lists now: "current", "update" (the seller uploaded a new
+    build of the same version), "newer-version" (a better-matching engine version appeared), or None when it is
+    not downloaded."""
+    if not rec or not pv or not os.path.isdir(lp(os.path.join(cfg["output_dir"], rec.get("dir", "?")))):
+        return None
+    if rec.get("artifactId") != pv["artifactId"]:
+        return "newer-version"
+    built = listed_build(cfg, pv)
+    if built and rec.get("buildVersion") and rec["buildVersion"] != built:
+        return "update"
+    return "current"
+
+
 def item_dir(cfg, item):
     """The item's folder. One downloaded before keeps its name (item["_dir"]) even if the item was renamed on Fab."""
     return os.path.join(cfg["output_dir"],
@@ -494,12 +516,9 @@ def build_plan(cfg, items, state, only=None, categories=None, selected=None):
         if selected is not None and it["assetId"] not in selected:
             continue
         pv, ev, reason = choose_version(it, target, cfg["when_only_newer"])
-        done = False
-        if pv:
-            rec = state["assets"].get(it["assetId"])
-            done = bool(rec and rec.get("artifactId") == pv["artifactId"]
-                        and os.path.isdir(lp(os.path.join(cfg["output_dir"], rec.get("dir", "?")))))
-        rows.append({"item": it, "pv": pv, "ev": ev, "reason": reason, "done": done})
+        status = pack_status(cfg, state["assets"].get(it["assetId"]), pv)
+        rows.append({"item": it, "pv": pv, "ev": ev, "reason": reason, "done": status == "current",
+                     "update": status in ("update", "newer-version"), "status": status})
     return rows
 
 
@@ -511,7 +530,7 @@ LABEL = {"exact": "target version", "older": "older (fallback)", "newer": "newer
 def print_plan(cfg, rows, detail=True):
     if detail:
         for r in sorted(rows, key=lambda r: (r["item"].get("title") or "").lower()):
-            mark = "done" if r["done"] else ("get " if r["pv"] else "    ")
+            mark = "done" if r["done"] else ("upd " if r.get("update") else "get " if r["pv"] else "    ")
             log("  %s  %-5s  %-30s  %s" % (mark, vstr(r["ev"]) if r["reason"] != "not-ue" else "-",
                                            LABEL[r["reason"]], (r["item"].get("title") or "")[:70]))
     log()
@@ -522,6 +541,10 @@ def print_plan(cfg, rows, detail=True):
             log("  %5d  %s" % (n, LABEL[reason]))
     log("  %5d  Unreal Engine packs already complete on disk" % sum(1 for r in rows if r["done"]))
     log("  %5d  Unreal Engine packs to download" % sum(1 for r in rows if r["pv"] and not r["done"]))
+    updates = sum(1 for r in rows if r.get("update"))
+    if updates:
+        log("         (%d of them are updates to packs you have: a new build from the seller, or a version "
+            "closer to yours)" % updates)
 
 
 def refresh_item_json(cfg, net, state_dir, rows, everything=False, report=False):

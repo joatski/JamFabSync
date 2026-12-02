@@ -124,6 +124,10 @@
           <span id="incText"></span>
           <button id="incOpen">Retry or delete...</button>
         </div>
+        <div class="incomplete" id="upd" hidden>
+          <span id="updText"></span>
+          <button data-run="sync-updates" title="Download the new builds; files the new build no longer has are removed from the download folder (your projects are not touched)">Download updates</button>
+        </div>
         <div class="actions">
           <button class="primary" data-run="plan" title="Look up what is not downloaded yet and how big it is, then pick in the Choose tab">Plan and choose...</button>
           <button data-run="sync-selected" id="bChosen" title="Download only the items ticked in the Choose tab">Download chosen</button>
@@ -373,6 +377,9 @@ function render() {
   $("incText").textContent = inc.length + " incomplete download" + (inc.length > 1 ? "s" : "") +
     " (" + size(inc.reduce((t, e) => t + e.bytes, 0)) + " of partial data)";
   $("incOpen").disabled = !!running;
+  $("upd").hidden = !s.updates;
+  $("updText").textContent = s.updates + (s.updates === 1 ? " pack has" : " packs have") +
+    " an update on Fab (marked in the Library tab)";
   $("bChosen").textContent = "Download chosen" + (s.selected ? " (" + s.selected + ")" : "");
   $("bChosen").disabled = !!running || !s.selected;
 

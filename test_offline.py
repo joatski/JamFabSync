@@ -699,6 +699,42 @@ def main():
         assert f.read() == packs["artE24"][0]["Content/E/New.uasset"]
     assert app.incomplete_downloads(c4, app.library_items(c4)) == [], "nothing left half done"
 
+    # the seller uploads a new build of Pack E: it shows as an update, and downloading it fetches only what
+    # changed and removes the file the new build no longer has
+    e_dir = os.path.join(out4, "Pack E v24 [eeeeeeee]", "UE_5.0")
+    e_new = {"Content/E/Added.uasset": rng.randbytes(3000)}
+    chunks, entries, blobs = make_pack(e_new)
+    fake.routes["/cdn/artE24/m.manifest"] = binary_manifest(24, chunks, entries)
+    for c in chunks:
+        fake.routes["/cdn/artE24/" + bps.chunk_path(24, c)] = blobs[c.guid]
+    item_e = next(i for i in fake.library if i["assetId"] == "eeeeeeee5555")
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert app.main(["--config", cfg4, "list"]) == 0
+    state4 = json.load(open(os.path.join(out4, ".jamfabsync", "state.json")))
+    assert state4["assets"]["eeeeeeee5555"]["buildVersion"], "the build is recorded"
+    entry = next(e for e in app.library_data(c4)["items"] if e["id"] == "eeeeeeee5555")
+    assert entry["update"] is None, "the same build: no update"
+    item_e["projectVersions"][0]["buildVersions"] = [{"platform": "Windows", "buildVersion": "bv2"}]
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert app.main(["--config", cfg4, "list"]) == 0
+    entry = next(e for e in app.library_data(c4)["items"] if e["id"] == "eeeeeeee5555")
+    assert entry["update"] == "build", entry
+    win = app.Window(app.build_parser().parse_args(["--config", cfg4]))
+    assert win.summary()["updates"] == 1
+    fake.hits.clear()
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        assert app.main(["--config", cfg4, "sync", "--updates"]) == 0, buf.getvalue()
+    text = buf.getvalue()
+    assert "Only the 1 packs with an update" in text and "removed 1 files the new build no longer has" in text, text
+    assert sorted(os.listdir(os.path.join(e_dir, "Content", "E"))) == ["Added.uasset"]
+    with open(os.path.join(e_dir, "Content", "E", "Added.uasset"), "rb") as f:
+        assert f.read() == e_new["Content/E/Added.uasset"]
+    state4 = json.load(open(os.path.join(out4, ".jamfabsync", "state.json")))
+    assert state4["assets"]["eeeeeeee5555"]["buildVersion"] == "bv2"
+    assert next(e for e in app.library_data(c4)["items"] if e["id"] == "eeeeeeee5555")["update"] is None
+    assert app.Window(app.build_parser().parse_args(["--config", cfg4])).summary()["updates"] == 0
+    item_e["projectVersions"][0].pop("buildVersions")
+
     # the window lists a half-finished file and deletes it on request
     part = os.path.join(out4, "Pack E v24 [eeeeeeee]", "fbx", "half.zip.jamfabsync-part")
     os.makedirs(os.path.dirname(part))

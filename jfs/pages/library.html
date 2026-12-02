@@ -44,6 +44,7 @@
   .installed { color: var(--muted); font-size: 12px; margin-top: 2px; }
   a.stealth { color: inherit; text-decoration: none; }
   a.stealth:hover { text-decoration: underline; cursor: pointer; }
+  a.behind { color: var(--warn); }
   /* the install dialog */
   dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
            width: min(760px, calc(100% - 30px)); padding: 18px 20px; max-height: calc(100vh - 40px); }
@@ -85,6 +86,8 @@
       <option value="">Downloaded and not</option>
       <option value="yes">Downloaded</option>
       <option value="no">Not downloaded yet</option>
+      <option value="update">Has an update</option>
+      <option value="behind">Installed with an older build</option>
     </select>
     <select id="acct" hidden><option value="">All accounts</option></select>
   </div>
@@ -148,7 +151,8 @@ function shown() {
   const a = document.getElementById("acct").value;
   return items.filter(i =>
     (!c || i.key.startsWith(c)) && (!a || i.account === a) &&
-    (!st || (st === "yes") === i.done) &&
+    (!st || (st === "update" ? !!i.update : st === "behind" ? i.installedIn.some(x => x.older)
+                                                            : (st === "yes") === i.done)) &&
     (!q || [i.title, i.seller, ...i.path].join(" ").toLowerCase().includes(q)));
 }
 
@@ -170,7 +174,7 @@ async function call(path, body) {
 let target = null, checked = null;
 const $ = id => document.getElementById(id);
 
-async function openInstall(i) {
+async function openInstall(i, project) {
   target = i; checked = null;
   $("dlgTitle").textContent = "Install " + i.title + " into a project";
   $("report").replaceChildren(); $("go").hidden = true; $("dlgErr").textContent = "";
@@ -182,6 +186,7 @@ async function openInstall(i) {
           textContent: p.name + "  (Unreal Engine " + (p.engine || "?") + ")  " + p.path}));
     } catch (e) {}
   }
+  if (project) { $("proj").value = project; check(); }     // installing again into a known project
 }
 $("recent").addEventListener("change", () => { if ($("recent").value) { $("proj").value = $("recent").value; check(); } });
 
@@ -300,6 +305,10 @@ function render() {
     if (i.incomplete)
       what.append(el("div", {}, el("span", {className: "tag warn", textContent: "Incomplete",
         title: "Started and not finished; see the Home tab to retry or delete it"})));
+    if (i.update)
+      what.append(el("div", {}, el("span", {className: "tag ok", textContent: "Update available",
+        title: i.update === "build" ? "The seller uploaded a new build of this pack since you downloaded it"
+                                    : "Fab now has a version closer to your engine version"})));
     if (i.done) {
       for (const d of i.downloads)
         what.append(el("div", {}, d.what + " ", el("span", {className: "n", textContent: size(d.bytes)})));
@@ -320,8 +329,10 @@ function render() {
       b.addEventListener("click", () => openInstall(i));
       act.append(b);
     }
-    if (!i.done) {
-      const b = el("button", {textContent: "Download", title: "Download this item now"});
+    if (!i.done || i.update) {
+      const b = el("button", i.done ? {textContent: "Update", title: "Download the new build into the download " +
+                                         "folder (files it no longer has are removed there; projects are not touched)"}
+                                    : {textContent: "Download", title: "Download this item now"});
       b.addEventListener("click", () => download(i));
       act.append(b);
     }
@@ -329,12 +340,20 @@ function render() {
       const link = el("a", {href: "#", className: "stealth", title: "Show in Explorer: " + x.folder,
         textContent: "Installed in " + x.project.split(/[\\/]/).pop().replace(/\.uproject$/i, "") +
                      " (" + (x.when || "").slice(0, 10) + ")"});
+      const line = el("div", {className: "installed"}, link);
+      if (x.older) {
+        const again = el("a", {href: "#", className: "stealth behind", textContent: " · older build: update...",
+          title: "The download is newer than what was installed. Install it again into this project " +
+                 "(you see what changes, and which files you edited there, before anything is copied)"});
+        again.addEventListener("click", e => { e.preventDefault(); openInstall(i, x.project); });
+        line.append(again);
+      }
       link.addEventListener("click", async e => {
         e.preventDefault();
         try { await call("/open-installed", {id: i.id, project: x.project}); }
         catch (err) { alert("Could not open the folder: " + err.message); }
       });
-      what.append(el("div", {className: "installed"}, link));
+      what.append(line);
     }
     if (i.completeProject && i.done)
       what.append(el("div", {className: "installed", textContent: "A complete project: open its .uproject from the folder"}));

@@ -11,7 +11,7 @@ import urllib.parse
 from . import bps
 from .core import (Fatal, HttpError, ItemError, PART, PROGRESS, STATE_LOCK, THREAD, free_space, log, lp, mb, read_json,
                    safe_rel, set_tag, sha1_file, vstr, write_json)
-from .fab import file_name, item_dir, write_item_json
+from .fab import file_name, item_dir, listed_build, write_item_json
 
 
 def get_manifest(cfg, sess, net, item, pv):
@@ -81,11 +81,12 @@ def sync_item(cfg, sess, net, item, pv, ev, reason, state_dir, state, key=None):
     dest = os.path.join(item_dir(cfg, item), "UE_" + vstr(ev))
     raw, bases, di = get_manifest(cfg, sess, net, item, pv)
     man, ntodo, todo_bytes = install_manifest(cfg, net, raw, bases, dest, os.path.join(state_dir, "staging", aid),
-                                              key)
+                                              key, prune=True)
 
     record = {
         "title": title, "assetId": aid,
         "engineVersion": vstr(ev), "artifactId": pv["artifactId"],
+        "buildVersion": listed_build(cfg, pv) or man.build_version or di.get("buildVersion"),
         "files": len(man.files), "bytes": man.total_size,
         "dir": os.path.relpath(dest, cfg["output_dir"]).replace("\\", "/"),
         "completed": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -111,8 +112,9 @@ def sync_item(cfg, sess, net, item, pv, ev, reason, state_dir, state, key=None):
     return ntodo, todo_bytes
 
 
-def install_manifest(cfg, net, raw, bases, dest, stage, key=None):
-    """Bring dest in line with a BuildPatch manifest. Returns (manifest, files fetched, bytes)."""
+def install_manifest(cfg, net, raw, bases, dest, stage, key=None, prune=False):
+    """Bring dest in line with a BuildPatch manifest. Returns (manifest, files fetched, bytes). prune: also remove
+    files in dest that the manifest does not have (only for folders that hold nothing else, like a pack's UE_ folder)."""
     man = read_manifest(raw)
     if man.is_file_data:
         raise ItemError("manifest uses the old per-file data layout, which this tool does not handle")
@@ -169,6 +171,21 @@ def install_manifest(cfg, net, raw, bases, dest, stage, key=None):
                 fetch_chunks(cfg, net, man, again, bases, stage, key)
                 assemble(f, path, stage)
     shutil.rmtree(lp(stage), ignore_errors=True)
+    keep = {os.path.normcase(os.path.join(dest, safe_rel(f.name))) for f in man.files}
+    gone = []
+    for dirpath, _, names in os.walk(lp(dest)) if prune else ():
+        for n in names:
+            full = os.path.join(dirpath, n)
+            plain = full[4:] if full.startswith("\\\\?\\") else full
+            if os.path.normcase(plain) not in keep and not n.endswith(PART):
+                gone.append(full)
+    for full in gone:
+        try:
+            os.remove(full)
+        except OSError:
+            pass
+    if gone:
+        log("  removed %d files the new build no longer has" % len(gone))
     return man, len(todo), todo_bytes
 
 

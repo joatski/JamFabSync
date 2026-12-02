@@ -113,6 +113,9 @@ def load_rows(cfg, net, args):
             raise Fatal("No items have been chosen yet. Pick them with:  " + CMD + " plan --choose")
         log("Only the %d items chosen with plan --choose" % len(selected))
     rows = build_plan(cfg, items, state, getattr(args, "only", None), getattr(args, "category", None), selected)
+    if getattr(args, "updates", False):
+        rows = [r for r in rows if r.get("update")]
+        log("Only the %d packs with an update" % len(rows))
     if getattr(args, "category", None):
         log("Only items in: %s" % ", ".join(args.category))
     for r in rows:
@@ -427,6 +430,8 @@ def build_parser():
             p.add_argument("--limit", type=int, default=None,
                            help="stop after this many items (overrides max_items_per_run; 0 = no limit)")
             p.add_argument("--verify", action="store_true", help="re-check packs already marked complete")
+            p.add_argument("--updates", action="store_true",
+                           help="only packs with an update: a new build from the seller, or a version closer to yours")
             p.add_argument("--incomplete", action="store_true",
                            help="only items with downloads that were started and not finished")
         if name == "refresh":

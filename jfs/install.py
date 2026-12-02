@@ -211,7 +211,7 @@ def check_install(cfg, asset_id, project_path, item=None):
     item = item or {}
     title = item.get("title") or rec.get("title") or asset_id
     report = {"id": asset_id, "title": title, "project": proj, "packEngine": rec.get("engineVersion"),
-              "warnings": [], "errors": [], "notes": []}
+              "packBuild": rec.get("buildVersion"), "warnings": [], "errors": [], "notes": []}
     warn, error, note = report["warnings"].append, report["errors"].append, report["notes"].append
 
     if item.get("distributionMethod") == "COMPLETE_PROJECT":
@@ -290,6 +290,8 @@ def check_install(cfg, asset_id, project_path, item=None):
     if before:
         note("Installed into this project before (%s, Unreal Engine %s)." % (before.get("when"),
                                                                              before.get("engineVersion")))
+        if older_build(before, rec):
+            note("The download is a newer build of the pack than the one installed then: this updates it.")
     if update or remove:
         newer = len([r for r in update if r in earlier and r not in modified])
         others = len([r for r in update if r not in earlier])
@@ -375,7 +377,7 @@ def install(cfg, asset_id, project_path, expect, item=None):
     installs = read_json(path, {}) or {}
     installs[install_key(rep["project"]["path"], asset_id)] = {
         "project": rep["project"]["path"], "title": rep["title"], "engineVersion": rep["packEngine"],
-        "where": rep["where"], "when": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "buildVersion": rep.get("packBuild"), "where": rep["where"], "when": time.strftime("%Y-%m-%d %H:%M:%S"),
         "files": {rel: written[rel] for rel in sorted(written)}}      # {path: {sha1, size, mtime}}
     write_json(path, installs)
     log("Installed. If the project is open in Unreal Editor, it picks up the new files; otherwise open the project.")
@@ -394,8 +396,17 @@ def installed_folder(record):
     return base
 
 
-def installed_in(cfg, asset_id):
-    """Projects this item was installed into: [{project, when, engineVersion, folder}]."""
+def older_build(install_record, download_record):
+    """True when the download on disk is a different (newer) build than the one an install copied."""
+    a, b = (install_record or {}).get("buildVersion"), (download_record or {}).get("buildVersion")
+    return bool(a and b and a != b) or bool(
+        (install_record or {}).get("engineVersion") and (download_record or {}).get("engineVersion")
+        and install_record["engineVersion"] != download_record["engineVersion"])
+
+
+def installed_in(cfg, asset_id, download_record=None):
+    """Projects this item was installed into: [{project, when, engineVersion, folder, older}]. older: the
+    download on disk is newer than what was installed (pass the item's download record to know)."""
     return [{"project": v.get("project"), "when": v.get("when"), "engineVersion": v.get("engineVersion"),
-             "folder": installed_folder(v)}
+             "folder": installed_folder(v), "older": older_build(v, download_record)}
             for k, v in (read_json(installs_path(cfg), {}) or {}).items() if k.endswith("|" + asset_id)]

@@ -356,6 +356,19 @@ class Install(unittest.TestCase):
         with open(os.path.join(content, "Mine.uasset"), "rb") as f:
             self.assertEqual(f.read(), b"the project's own", "files the pack did not put there are left alone")
 
+    def test_a_newer_download_flags_the_projects_it_is_installed_in(self):
+        path = os.path.join(self.cfg["output_dir"], ".jamfabsync", "state.json")
+        state = json.load(open(path))
+        state["assets"]["aaaaaaaa1111"]["buildVersion"] = "b1"
+        json.dump(state, open(path, "w"))
+        self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 2, "update": 0, "remove": 0})
+        rec = state["assets"]["aaaaaaaa1111"]
+        self.assertFalse(self.ins.installed_in(self.cfg, "aaaaaaaa1111", rec)[0]["older"])
+        state["assets"]["aaaaaaaa1111"]["buildVersion"] = "b2"           # an update was downloaded since
+        json.dump(state, open(path, "w"))
+        self.assertTrue(self.ins.installed_in(self.cfg, "aaaaaaaa1111", rec)[0]["older"])
+        self.assertIn("newer build", " ".join(self.check()["notes"]))
+
     def test_files_changed_in_the_project_are_flagged(self):
         self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 2, "update": 0, "remove": 0})
         record = list(

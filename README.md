@@ -44,10 +44,11 @@ The window is a page in your browser, served by the terminal you started JamFabS
 - **Home:**
   - How many of your library's items are downloaded, how much is on disk, and free space.
   - If any downloads were started and not finished, how many and how much partial data they hold, with a button that asks whether to **retry** them (download just those, carrying on where they stopped), **delete** the partial data, or cancel. Anything a running download is still working on is left out.
+  - If Fab has updates for packs you have, how many, with a **Download updates** button (see [Updates](#updates)).
   - Buttons to plan and choose, download the chosen items, download everything, update `fab.json` files, and list the library or what's on disk.
   - Under "Only some items", options to work on one type or category, a title, or one account, or to reuse the last library listing.
   - Your signed-in accounts, with Sign out, and the place to add one.
-- **Library:** everything in your libraries, downloaded or not. Not-yet-downloaded items have a faint grey background, and unfinished ones are tagged "Incomplete". For each item it shows what is on disk (the Unreal Engine version and other formats, with sizes and when they were downloaded), or for items not downloaded yet an estimated size (from sizes a plan looked up; "+" when part of it is not known yet) and which projects it was installed into (click one to open that folder in the project). The buttons on each row: a magnifying glass to show the item's folder in Explorer, **Install...** to put its Unreal Engine pack into one of your projects (see [Installing into a project](#installing-into-a-project)), and **Download** for items not downloaded yet. Search, filter by Fab's categories, by downloaded or not, and by account, and sort by name, newest first (account by account), category, size or download date. It shows your libraries as last read from Fab; it does not read them again.
+- **Library:** everything in your libraries, downloaded or not. Not-yet-downloaded items have a faint grey background, and unfinished ones are tagged "Incomplete". For each item it shows what is on disk (the Unreal Engine version and other formats, with sizes and when they were downloaded), or for items not downloaded yet an estimated size (from sizes a plan looked up; "+" when part of it is not known yet) and which projects it was installed into (click one to open that folder in the project). The buttons on each row: a magnifying glass to show the item's folder in Explorer, **Install...** to put its Unreal Engine pack into one of your projects (see [Installing into a project](#installing-into-a-project)), **Download** for items not downloaded yet, and **Update** for packs tagged "Update available". Search, filter by Fab's categories, by downloaded or not, by having an update or being installed with an older build, and by account, and sort by name, newest first (account by account), category, size or download date. It shows your libraries as last read from Fab; it does not read them again.
 - **Choose:** the checklist from "Plan and choose" (see [Choosing what to download](#choosing-what-to-download)). It opens by itself when a plan finishes.
 - **Output:** everything JamFabSync prints, live.
 - **Settings:** the settings page (see [Settings](#settings)).
@@ -74,6 +75,14 @@ The category filter follows Fab's own hierarchy: type › category › sub-categ
 - **Save and download** starts downloading straight away.
 
 The first plan is slow: it makes a few requests per item to look up each pack's size (which means downloading its manifest, up to a few MB for big packs), each item's list of formats, and Fab's category list. Later plans reuse what was looked up for a week (see `formats_cache_days` under [Settings](#settings)), so they are much quicker.
+
+## Updates
+
+Sellers sometimes upload a new build of a pack (fixes, new assets) under the same engine version. Fab's library listing says which build it has now, and JamFabSync records the build it downloaded, so reading your library is enough to notice; no extra requests are made. A pack is also counted as updated when Fab gains a version closer to your engine version than the one you have.
+
+- The **Library** tab tags such packs "Update available" and gives them an **Update** button; the **Home** tab says how many there are, with **Download updates** for all of them. In the terminal: `sync --updates`. A plain `sync` or **Download everything** includes them too.
+- Updating brings the pack's folder in the download folder in line with the new build: only files that changed are fetched, and files the new build no longer has are removed from that folder. A new engine version goes into its own `UE_` folder next to the old one.
+- Your projects are never changed by an update. A project that has an older build installed shows "older build: update..." next to "Installed in" on the Library tab; click it to check and install the new build there, with the usual list of what is replaced or removed and a warning for files you changed in the project since.
 
 ## Installing into a project
 
@@ -127,6 +136,7 @@ These work with `list`, `plan`, `sync` and `refresh`:
 - `--limit N`: stop after N items. Overrides the `max_items_per_run` setting for this run; `--limit 0` means no limit.
 - `--verify`: re-check packs already marked complete.
 - `--incomplete`: only items with downloads that were started and not finished.
+- `--updates`: only packs with an update (see [Updates](#updates)).
 
 ### All commands
 
