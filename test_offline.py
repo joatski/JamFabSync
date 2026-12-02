@@ -486,6 +486,26 @@ def main():
     assert dj["fabUrl"].endswith(UID_D) and dj["listingId"] == UID_D and dj["fabId"] == "dddddddd4444"
     assert [(d["folder"], d["kind"]) for d in dj["downloads"]] == [("fbx", "file"), ("gltf", "manifest")]
     assert dj["downloads"][0]["sha1"] == hashlib.sha1(big).hexdigest()
+    first = dj["downloads"][0]["history"]
+    assert [h["sha1"] for h in first] == [hashlib.sha1(big).hexdigest()], first
+
+    # the seller replaces the file's contents under the same file id (same size): downloading it again adds to
+    # its history, and says so
+    os.remove(os.path.join(ddir, "fbx", "big.zip"))
+    swapped = rng.randbytes(len(big))
+    fake.routes["/files/big.zip"] = swapped
+    with contextlib.redirect_stdout(io.StringIO()) as buf:
+        assert run("sync", "--only", "Model D") == 0, buf.getvalue()
+    assert "fbx/big.zip has different contents than the copy downloaded" in buf.getvalue(), buf.getvalue()
+    with open(os.path.join(ddir, "fab.json")) as f:
+        hist = next(d for d in json.load(f)["downloads"] if d["folder"] == "fbx")["history"]
+    assert [h["sha1"] for h in hist] == [hashlib.sha1(big).hexdigest(), hashlib.sha1(swapped).hexdigest()], hist
+    rec = json.load(open(os.path.join(out, ".jamfabsync", "state.json")))["files"]["file-fbx"]
+    assert len(rec["history"]) == 2 and rec["sha1"] == hashlib.sha1(swapped).hexdigest()
+    os.remove(os.path.join(ddir, "fbx", "big.zip"))           # put things back as the rest of the test expects
+    fake.routes["/files/big.zip"] = big
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert run("sync", "--only", "Model D") == 0
     with open(os.path.join(out, "Pack A_ exact_ [aaaaaaaa]", "fab.json")) as f:
         aj = json.load(f)
     assert aj["downloads"][0]["engineVersion"] == "5.6"

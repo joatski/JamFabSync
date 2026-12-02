@@ -246,6 +246,13 @@ def sync_format_file(cfg, sess, net, item, uid, code, fmt_name, f, state_dir, st
         entry.update(kind="manifest", files=len(man.files), bytes=man.total_size,
                      buildVersion=man.build_version)
     entry["downloaded"] = time.strftime("%Y-%m-%d %H:%M:%S")
+    # every download of this file, oldest first, so a seller replacing its contents under the same id shows
+    entry["history"] = list((rec or {}).get("history") or []) + [
+        {k: entry[k] for k in ("downloaded", "bytes", "sha1", "buildVersion") if entry.get(k) is not None}]
+    last = (rec or {}).get("sha1")
+    if last and entry.get("sha1") and entry["sha1"] != last:
+        log("  note: %s/%s has different contents than the copy downloaded %s (Fab file id %s)"
+            % (code, name, rec.get("downloaded"), f["uid"]))
     write_item_json(cfg, item, entry)
     with STATE_LOCK:
         state["files"][f["uid"]] = dict(entry, assetId=item["assetId"], title=item.get("title"))

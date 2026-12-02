@@ -172,7 +172,7 @@ Put `--config PATH` before the command to use only that settings file instead of
 - seller, description and images
 - which of your accounts owns the item
 - the engine versions the item offers
-- each download, with its folder, version and size
+- each download, with its folder, version and size; for files in other formats also a fingerprint (SHA-1) and a history of every time it was downloaded, so a seller replacing a file's contents without changing anything else still shows (the download log notes it too)
 - the item's license details (see [Licenses](#licenses))
 
 `.jamfabsync/` holds what lets a run resume and avoid repeating work:
