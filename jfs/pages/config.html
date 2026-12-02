@@ -40,7 +40,7 @@
   .fmt h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
   .fmt .opts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .fmt .count { color: var(--muted); font-size: 12px; }
-  .fmt.all .groups { opacity: .45; }
+  .fmt.all .groups, .fmt.all .other { display: none; }
   .fmt .other { margin-top: 10px; }
   .fmt .other span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
   @media (max-width: 640px) { .row { grid-template-columns: 1fr; } .help, .meta, .err { grid-column: 1; } }
@@ -77,8 +77,6 @@ function formatPicker(allowAll) {
   const sync = () => {
     if (!allowAll) return;
     box.classList.toggle("all", all.checked);
-    for (const c of Object.values(checks)) c.disabled = all.checked;
-    other.disabled = all.checked;
   };
   if (allowAll) {
     const name = "mode-" + Math.random().toString(36).slice(2);
@@ -128,9 +126,15 @@ function agentPicker() {
   const name = "ua-" + Math.random().toString(36).slice(2);
   const own = el("input", {type: "radio", name}), launcher = el("input", {type: "radio", name}), custom = el("input", {type: "radio", name});
   const text = el("input", {type: "text", placeholder: "e.g. MyTool/2.0"});
-  const sync = () => { text.disabled = !custom.checked; };
+  const agents = DATA.agents || {};
+  let typed = "";
+  const sync = () => {
+    text.readOnly = !custom.checked;
+    text.value = own.checked ? agents.jamfabsync || "" : launcher.checked ? agents.launcher || "" : typed;
+    text.title = custom.checked ? "" : "What requests are sent with. Pick Custom to send something else.";
+  };
   for (const r of [own, launcher, custom]) r.addEventListener("change", sync);
-  text.addEventListener("input", () => { custom.checked = true; });
+  text.addEventListener("input", () => { typed = text.value; });
   const box = el("div", {className: "fmt"},
     el("div", {className: "mode", style: "flex-wrap: wrap"},
       el("label", {}, own, "JamFabSync"),
@@ -139,17 +143,25 @@ function agentPicker() {
     text);
   return {
     el: box,
-    get value() { return own.checked ? "jamfabsync" : launcher.checked ? "launcher" : (text.value.trim() || "jamfabsync"); },
+    get value() { return own.checked ? "jamfabsync" : launcher.checked ? "launcher" : (typed.trim() || "jamfabsync"); },
     set value(v) {
       const x = String(v || "").trim(), low = x.toLowerCase();
       own.checked = !x || low === "jamfabsync";
       launcher.checked = low === "launcher";
       custom.checked = !own.checked && !launcher.checked;
-      text.value = custom.checked ? x : "";
+      typed = custom.checked ? x : "";
       sync();
     },
   };
 }
+
+// Where settings appear on this page, when not under their INI file section's heading.
+const PAGE_GROUP = {
+  "general.when_only_newer": "filter", "general.formats": "filter", "general.skip_formats": "filter",
+  "general.extra_listings": "filter", "general.platform": "filter", "network.page_size": "display",
+};
+const PAGE_GROUPS = [["general", "Downloads"], ["filter", "Download filtering"], ["network", "Network"],
+                     ["display", "Display"], ["endpoints", "Service addresses"]];
 
 // Help for settings that have their own controls here (the INI file keeps the wording for typing them in).
 const PAGE_HELP = {
@@ -170,9 +182,9 @@ function build() {
   const groups = document.getElementById("groups");
   const showAdv = document.getElementById("adv").checked;
   groups.replaceChildren();
-  const sections = [["general", "Downloads"], ["network", "Network"], ["endpoints", "Service addresses"]];
-  for (const [sec, title] of sections) {
-    const rows = DATA.settings.filter(s => s.key.startsWith(sec + ".") && (showAdv || !s.advanced));
+  for (const [sec, title] of PAGE_GROUPS) {
+    const rows = DATA.settings.filter(s => (PAGE_GROUP[s.key] || s.key.split(".")[0]) === sec &&
+                                           (showAdv || !s.advanced));
     if (!rows.length) continue;
     const card = el("div", {className: "card"});
     for (const s of rows) {

@@ -6,7 +6,7 @@ import time
 import urllib.parse
 
 from .core import state_dir_of, CLIENT_ID, json_reply, CMD, ROOT, Fatal, HttpError, ItemError, lp, parse_version, read_json, write_json
-from .net import Net
+from .net import Net, user_agent
 
 
 DEFAULTS = {
@@ -53,7 +53,7 @@ SETTINGS = [
      "The engine version you want, e.g. 5.8. A pack that does not have it comes in the newest version older "
      "than it.", False),
     ("general", "when_only_newer", "choice:skip,oldest", "Packs only made for newer engines",
-     "skip: leave them and report them. oldest: take the oldest version they have.", False),
+     "skip: leave them and report them. oldest: take the oldest version they have.", True),
     ("general", "formats", "list", "Formats to download",
      "* means every format an item offers (Unreal Engine, FBX, glTF, OBJ, USD, Unity, ...). "
      "Or list Fab's format codes, separated by commas, e.g. unreal-engine, fbx.", False),
@@ -272,7 +272,8 @@ def settings_page_data(explicit=None, embedded=False):
                                                             else os.path.basename(where) + " next to the tool"
                                                             if os.path.dirname(where) == ROOT else where)})
     return {"settings": rows, "file": explicit or user, "problems": check_config(cfg), "embedded": embedded,
-            "formatTypes": format_types(cfg)}
+            "formatTypes": format_types(cfg),
+            "agents": {"jamfabsync": user_agent("jamfabsync"), "launcher": user_agent("launcher")}}
 
 
 # Used when Fab's list of formats cannot be read: the common ones.

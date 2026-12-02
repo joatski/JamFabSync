@@ -215,7 +215,7 @@ The easy way to change settings is the settings page: the **Settings** tab of th
 py jamfabsync.py config
 ```
 
-It explains every setting and shows each one's default with a "use default" button. Formats are picked with checkboxes. "Show advanced settings" reveals the network and service ones.
+It explains every setting and shows each one's default with a "use default" button. Settings are grouped as Downloads, Download filtering (formats and which versions to take), Network, Display and Service addresses. Formats are picked with checkboxes, and "Identify as" shows the exact text requests are sent with. "Show advanced settings" reveals the rest, such as most network and service settings.
 
 Settings are kept in INI files, read in this order (later ones win, setting by setting):
 
