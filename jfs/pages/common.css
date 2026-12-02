@@ -16,3 +16,10 @@
   th.asc::after { content: " \25B2"; font-size: 9px; vertical-align: 1px; }
   th.desc::after { content: " \25BC"; font-size: 9px; vertical-align: 1px; }
   .filtered { text-align: center; color: var(--muted); font-size: 13px; padding: 14px 0 4px; }
+  /* Pages with a table: the header stays put and only the area below it scrolls (so the scrollbar covers just
+     that), with the column headings staying in view at its top. */
+  body.scroller { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  body.scroller > main { flex: 1 1 auto; overflow: auto; padding-top: 0; }
+  body.scroller > main > table { margin-top: 8px; }
+  thead th { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+  tbody tr:last-child td { border-bottom: none; }

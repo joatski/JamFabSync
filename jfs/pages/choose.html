@@ -7,7 +7,7 @@
 <style>
 /*COMMON_CSS*/
   body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
-  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 20px; }
+  header { flex: none; background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 20px; }
   h1 { font-size: 17px; margin: 0 0 10px; font-weight: 600; }
   .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .bar input[type=search] { flex: 1 1 220px; min-width: 180px; }
@@ -19,7 +19,7 @@
   .totals b { color: var(--text); font-variant-numeric: tabular-nums; }
   .totals .over { color: var(--warn); }
   main { padding: 8px 20px 40px; }
-  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
   th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { font-weight: 600; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; user-select: none; }
   th.nosort { cursor: default; }
@@ -41,7 +41,7 @@
   .done { padding: 60px 20px; text-align: center; font-size: 16px; }
 </style>
 </head>
-<body>
+<body class="scroller">
 <header>
   <h1>Choose what to download</h1>
   <div class="bar">
