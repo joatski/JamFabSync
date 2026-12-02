@@ -37,8 +37,12 @@ def fetch_library(cfg, sess, state_dir, cached=False):
 def choose_version(item, target, when_only_newer):
     """Returns (projectVersion, engine version tuple, reason) or (None, None, reason)."""
     pvs = item.get("projectVersions") or []
+    # A version whose build list is empty has nothing behind it: Fab answers 404 for its manifest and its file.
+    built = [pv for pv in pvs if pv.get("buildVersions", None) != []]
+    if pvs and not built:
+        return None, None, "no-build"
     pairs = []
-    for pv in pvs:
+    for pv in built:
         for ev in pv.get("engineVersions") or []:
             v = parse_version(ev)
             if v and pv.get("artifactId"):
@@ -500,7 +504,8 @@ def build_plan(cfg, items, state, only=None, categories=None, selected=None):
 
 
 LABEL = {"exact": "target version", "older": "older (fallback)", "newer": "newer (oldest available)",
-         "only-newer": "skipped: only newer versions", "not-ue": "no Unreal Engine version"}
+         "only-newer": "skipped: only newer versions", "not-ue": "no Unreal Engine version",
+         "no-build": "no Unreal Engine build on Fab"}
 
 
 def print_plan(cfg, rows, detail=True):

@@ -185,6 +185,15 @@ class Versions(unittest.TestCase):
         pv, ev, reason = choose_version(self.item("5.4", "5.6"), (5, 8), "skip")
         self.assertEqual((pv["artifactId"], ev, reason), ("a5.6", (5, 6), "older"))
 
+    def test_versions_without_a_build_are_left_out(self):
+        item = self.item("5.6", "5.8")
+        item["projectVersions"][1]["buildVersions"] = []            # 5.8 listed, but Fab has no build of it
+        item["projectVersions"][0]["buildVersions"] = [{"platform": "Windows"}]
+        pv, ev, reason = choose_version(item, (5, 8), "skip")
+        self.assertEqual((pv["artifactId"], reason), ("a5.6", "older"))
+        item["projectVersions"][0]["buildVersions"] = []
+        self.assertEqual(choose_version(item, (5, 8), "skip"), (None, None, "no-build"))
+
     def test_only_newer(self):
         self.assertEqual(choose_version(self.item("5.9"), (5, 8), "skip")[0], None)
         pv, ev, reason = choose_version(self.item("6.0", "5.9"), (5, 8), "oldest")
