@@ -4,7 +4,7 @@ Download everything you own on [Fab](https://www.fab.com) to a folder you contro
 
 - **Unreal Engine packs** at the engine version you choose (5.8 unless you set another). If a pack doesn't have that exact version, JamFabSync takes the newest one older than it.
 - **Every other format** an item offers: FBX, glTF, OBJ, USD, Unity and so on.
-- **One folder per item**, with a `fab.json` that records what the item is, which account owns it, its license, and what was downloaded.
+- **One folder per item**, with a `fab.json` that records what the item is, which account owns it, its license, its tags and the seller's changelog, and what was downloaded.
 - **Several Epic accounts** in one run, with no switching back and forth. An item owned by more than one account is downloaded once.
 - **Safe to stop at any time.** Run it again and it carries on where it left off, resuming half-finished files.
 - **Polite to Fab's servers.** Calls to Fab itself are spaced out, downloads run 16 at a time like the Fab plugin at its busiest, and the run stops after 3 refused requests in a row rather than pushing through.
@@ -150,7 +150,7 @@ These work with `list`, `plan`, `sync` and `refresh`:
 | `list` | Show the library and which version would be taken. Quick: no size or format lookups. |
 | `plan [--choose]` | Dry run with sizes; optionally pick items in a checklist. |
 | `sync` | Download. |
-| `refresh [--all]` | Update the `fab.json` of items already downloaded (account, license). Downloads nothing. `--all` looks every item up again. |
+| `refresh [--all]` | Update the `fab.json` of items already downloaded (account, license, tags, changelog), filling in whatever is missing. Downloads nothing. `--all` looks every item up again. |
 | `status` | List what is on disk and the total size. |
 
 Put `--config PATH` before the command to use only that settings file instead of the usual two (see [Settings](#settings)).
@@ -215,7 +215,7 @@ The easy way to change settings is the settings page: the **Settings** tab of th
 py jamfabsync.py config
 ```
 
-It explains every setting and shows each one's default with a "use default" button. Settings are grouped as Downloads, Download filtering (formats and which versions to take), Network, Display and Service addresses. Formats are picked with checkboxes, and "Identify as" shows the exact text requests are sent with. "Show advanced settings" reveals the rest, such as most network and service settings.
+It explains every setting and shows each one's default with a "use default" button. Settings are grouped as Downloads, Download filtering (formats and which versions to take), Network and Service addresses. Formats are picked with checkboxes, and "Identify as" shows the exact text requests are sent with. "Show advanced settings" reveals the rest, such as most network and service settings.
 
 Settings are kept in INI files, read in this order (later ones win, setting by setting):
 
@@ -263,6 +263,7 @@ The `[network]` section controls speed and politeness:
 | Message or situation | What it means and what to do |
 |---|---|
 | "Not signed in" | No Epic account is signed in. Add one on the Home tab, or run `login`. |
+| A `fab.json` has `"tags": null` and its license says "store page hidden by Fab because the item is marked mature" | Fab does not show store pages of items marked mature to JamFabSync, so their tags, changelog and license details are not known. The download itself is not affected. |
 | "The Fab service refused 3 requests in a row" (or "the download servers") | Fab is turning requests away, often because of too many in a short time. The run stops on purpose. Wait a while, then run it again; it carries on where it stopped. If it keeps happening, lower `max_in_flight`, set `max_requests_per_second`, or raise `api_min_interval_seconds`. If it starts happening on every run, Epic or Fab may have begun refusing JamFabSync by name: set "Identify as" (`user_agent`) to the Epic Games Launcher. |
 | "Another JamFabSync sync is already running" | Only one `sync` or `refresh` can work on a download folder at a time. Wait for the other one to finish, or stop it. |
 | "Unknown setting X in [section] of ..." | A settings file has a name JamFabSync doesn't know, usually a typo from editing it by hand. Fix or remove that line, or open the settings page and save. |

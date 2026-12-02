@@ -14,6 +14,10 @@ from .core import Fatal, HttpError, ItemError, PART, PROGRESS, VERSION, log, lp,
 LAUNCHER_USER_AGENT = "UELauncher/17.0.1-37584233+++Portal+Release-Live Windows/10.0.19043.1.0.64bit"
 
 
+# Fab's reply (HTTP 403) for a listing marked mature, when the account's settings hide mature content
+MATURE_HIDDEN = b"Mature content hidden"
+
+
 def user_agent(setting):
     name = (setting or "").strip()
     if name.lower() in ("", "jamfabsync"):
@@ -180,7 +184,8 @@ class Net:
                 redirects += 1
                 continue
             if status == 403:
-                self._refused(kind, status)
+                if MATURE_HIDDEN not in (data or b""):     # a listing hidden as mature is an answer, not a refusal
+                    self._refused(kind, status)
                 raise HttpError(status, url, data)
             if status == 429:
                 self._refused(kind, status)

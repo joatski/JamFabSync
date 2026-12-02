@@ -13,7 +13,7 @@ from .core import (CMD, Fatal, HttpError, ItemError, PROGRESS, STATE_LOCK, all_r
 from .net import Net
 from .settings import defaults_text, load_config
 from .accounts import Session, account_label, list_accounts, login_with_pasted, pick_accounts
-from .fab import (LABEL, add_category_paths, add_license, build_plan, extra_items, fetch_library, file_done,
+from .fab import (LABEL, add_category_paths, add_store_details, build_plan, extra_items, fetch_library, file_done,
                   existing_folders, format_files, incomplete_downloads, format_wanted, get_category_tree, get_formats, item_dir, listing_uid, print_plan,
                   refresh_item_json)
 from .download import pack_size, sync_format_file, sync_item
@@ -307,7 +307,7 @@ def download_rows(cfg, net, args, state_dir, state, rows, limit):
             PROGRESS.item(num, title=title, done=0, total=0, unit="", step="starting")
             if packs > 1:
                 set_tag("[%d]" % num)
-            add_license(cfg, net, state_dir, it)
+            add_store_details(cfg, net, state_dir, it)
             if ue_work:
                 log("  Unreal Engine %s (%s)" % (vstr(r["ev"]), LABEL[r["reason"]]))
                 got = guarded(lambda: sync_item(cfg, r["sess"], net, it, r["pv"], r["ev"], r["reason"], state_dir,

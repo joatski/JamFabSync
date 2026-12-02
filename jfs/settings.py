@@ -82,7 +82,7 @@ SETTINGS = [
     ("network", "max_consecutive_refusals", "int", "Refusals before stopping",
      "Stop the whole run after this many refused requests (HTTP 403/429) in a row.", True),
     ("network", "timeout_seconds", "float", "Timeout (seconds)", "How long to wait on a silent connection.", True),
-    ("network", "page_size", "int", "Library page size", "Items per page when reading the library.", True),
+    ("network", "page_size", "int", "Library items per request", "How many library items to ask Fab for in each request when reading your library.", True),
     ("network", "user_agent", "str", "Identify as",
      "How requests identify themselves (the User-Agent). jamfabsync: as JamFabSync. launcher: as the Epic Games "
      "Launcher, in case Epic or Fab ever refuse JamFabSync. Anything else is sent as it is.", True),

@@ -320,7 +320,13 @@ def main():
         UID_D: [fmt("fbx", ("file-fbx", "big.zip", len(big))), fmt("gltf", ("file-gltf", "scene.zip", None)),
                 fmt("uefn", ("file-uefn", "x", 5))],
     }
-    fake.listings = {UID_A: {"isAiForbidden": True, "isAiGenerated": False, "isMature": False, "licenses": [
+    fake.listings = {UID_A: {"isAiForbidden": True, "isAiGenerated": False, "isMature": False,
+                             "tags": [{"name": "Stone", "slug": "stone", "uid": "t1"},
+                                      {"name": "Cave", "slug": "cave", "uid": "t2"}],
+                             "changelogs": [{"content": "<p>Fixed &amp; tidied</p><p>New cave</p>",
+                                             "publishedAt": "2025-02-01T00:00:00Z", "uid": "c2"},
+                                            {"content": "Initial release", "publishedAt": "2024-01-01T00:00:00Z",
+                                             "uid": "c1"}], "licenses": [
         {"group": "standard", "name": "Personal", "slug": "personal", "isCc": False, "isCc0": False},
         {"group": "standard", "name": "Professional", "slug": "professional", "isCc": False, "isCc0": False}]}}
     fake.library = [
@@ -527,7 +533,12 @@ def main():
     assert said["unrealEngineOnly"] == "yes", said
     assert said["unrealEngineOnlyStatement"] == ("UE-Only Content - Licensed for Use Only with "
                                                  "Unreal Engine-based Products"), said
-    assert app.license_stale({"license": {"aiUseForbidden": True}}) and not app.license_stale(aj)
+    assert app.store_stale({"license": {"aiUseForbidden": True}}) and not app.store_stale(aj)
+    assert aj["tags"] == ["Stone", "Cave"], aj.get("tags")
+    assert dj["tags"] == [] and dj["changelog"] == [], "a listing no longer on Fab has neither"
+    assert aj["changelog"] == [{"date": "2024-01-01T00:00:00Z", "notes": "Initial release"},
+                               {"date": "2025-02-01T00:00:00Z", "notes": "Fixed & tidied\nNew cave"}], aj["changelog"]
+    assert app.store_stale({k: v for k, v in aj.items() if k != "tags"}), "no tags yet: refresh fills them in"
     assert not any("artA54" in p or "artC57" in p or "artB58" in p for _, p in fake.hits)
     assert not os.path.exists(os.path.join(out, ".jamfabsync", "staging", "aaaaaaaa1111"))
 
@@ -659,7 +670,7 @@ def main():
         assert app.main(["--config", cfg3, "refresh", "--cached"]) == 0
     ref = buf.getvalue()
     print(ref)
-    assert "2 updated" in ref and "Done:" not in ref and "Adding license details of 2 items" in ref, ref
+    assert "2 updated" in ref and "Done:" not in ref and "Adding store details (license, tags, changelog) of 2 items" in ref, ref
     assert len(os.listdir(out3)) == before
     with open(fj) as f:
         assert json.load(f)["license"]["type"] == "unknown"
@@ -673,7 +684,7 @@ def main():
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
         assert app.main(["--config", cfg3, "refresh", "--cached", "--all"]) == 0
-    assert "Re-checking license details of" in buf.getvalue() and " 0 already up to date" in buf.getvalue(), \
+    assert "Re-checking store details (license, tags, changelog) of" in buf.getvalue() and " 0 already up to date" in buf.getvalue(), \
         buf.getvalue()
     assert app.load_token("acct2")["refresh_token"] == "S2" and app.load_token("acct1")["refresh_token"] == "RT2"
     buf = io.StringIO()

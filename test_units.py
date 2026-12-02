@@ -113,6 +113,30 @@ class Refusals(unittest.TestCase):
         self.assertFalse(net.stop.is_set())
 
 
+class MatureListings(unittest.TestCase):
+    """Fab answers 403 "Mature content hidden for user" for mature store pages: not a refusal, and recorded."""
+
+    def setUp(self):
+        hidden = lambda h: (403, {"Content-Type": "application/json"}, b'{"detail":"Mature content hidden for user"}')
+        self.server = Server({"/i/listings/m1": hidden, "/i/listings/m2": hidden, "/i/listings/m3": hidden})
+        self.addCleanup(self.server.close)
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir, True)
+
+    def test_hidden_store_pages_are_not_refusals_and_are_noted(self):
+        from jfs.fab import add_store_details
+        cfg = dict(network(max_consecutive_refusals=2), endpoints={"fab": self.server.base})
+        net = Net(cfg)
+        net.refusal_gap = 0
+        for uid in ("m1", "m2", "m3"):
+            item = {"assetId": uid, "customAttributes": [{"ListingIdentifier": uid}]}
+            lic = add_store_details(cfg, net, self.dir, item)
+            self.assertTrue(lic["mature"] and "hidden" in lic["source"], lic)
+            self.assertEqual((item["_tags"], item["_changelog"]), (None, None), "not known, rather than none")
+        self.assertEqual(net.refusals["api"], 0)
+        self.assertFalse(net.stop.is_set())
+
+
 class Downloads(unittest.TestCase):
     def test_redirect_loop_ends(self):
         server = Server({"/loop": lambda h: (302, {"Location": "/loop"}, b"")})

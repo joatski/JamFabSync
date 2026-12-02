@@ -6,6 +6,7 @@ import shutil
 import time
 import urllib.parse
 
+from .net import MATURE_HIDDEN
 from .core import PART, Fatal, HttpError, ItemError, PROGRESS, log, log_dots, lp, parse_version, read_json, safe_id, safe_name, vstr, write_json
 
 
@@ -222,6 +223,8 @@ def write_item_json(cfg, item, download):
         "source": item.get("source"),
         "distributionMethod": item.get("distributionMethod"),
         "categories": item.get("categories"),
+        "tags": item["_tags"] if "_tags" in item else old.get("tags"),
+        "changelog": item["_changelog"] if "_changelog" in item else old.get("changelog"),
         "description": item.get("description"),
         "images": item.get("images"),
         "customAttributes": item.get("customAttributes"),
@@ -267,9 +270,12 @@ def get_listing(cfg, net, state_dir, uid):
                                  {"Accept": "application/json"}, kind="api")
         info = json.loads(data)
     except HttpError as e:
-        if e.status != 404:
+        if e.status == 403 and MATURE_HIDDEN in (e.body or b""):
+            info = {"hiddenAsMature": True}       # Fab shows mature listings only to accounts that allow them
+        elif e.status != 404:
             raise ItemError("could not read the listing (HTTP %s)" % e.status)
-        info = {}
+        else:
+            info = {}
     except ValueError:
         raise ItemError("unexpected reply when reading the listing")
     if not isinstance(info, dict):
@@ -297,26 +303,33 @@ def ue_only_statement(*texts):
     return None
 
 
-def license_stale(old):
-    """True when a fab.json has no license details, or has them in an older layout."""
+def store_stale(old):
+    """True when a fab.json lacks details from the store page (license, tags, changelog), or has them in an older
+    layout."""
     lic = old.get("license")
     return (not lic or "aiTrainingForbidden" not in lic or "unrealEngineOnlyStatement" not in lic
-            or "offered" in lic or lic.get("unrealEngineOnly") == "not indicated")
+            or "offered" in lic or lic.get("unrealEngineOnly") == "not indicated" or "tags" not in old
+            or "changelog" not in old)
 
 
-def license_info(cfg, net, state_dir, item):
-    """What Fab publishes about the license an item is offered under, for fab.json."""
+def license_info(cfg, net, state_dir, item, info=None):
+    """What Fab publishes about the license an item is offered under, for fab.json. info: its store page."""
     uid = listing_uid(item)
-    info = get_listing(cfg, net, state_dir, uid) if uid else {}
+    if info is None:
+        info = get_listing(cfg, net, state_dir, uid) if uid else {}
     licenses = info.get("licenses") or []
     groups = sorted({l.get("group") for l in licenses if l.get("group")})
     names = [next((l.get("name") for l in licenses if l.get("group") == g), g) if g == "legacy"
              else LICENSE_GROUPS.get(g, (g, None))[0] for g in groups]
     by_epic = (item.get("seller") or "").strip().lower() == "epic games"
     stated = ue_only_statement(info.get("description"), item.get("description"))
+    hidden = bool(info.get("hiddenAsMature"))
     if stated:
         ue_only, basis = "yes", "The store description says so (quoted in unrealEngineOnlyStatement)."
-    elif info:
+    elif hidden:
+        ue_only, basis = "unknown", ("Fab hides this store page because the item is marked mature, so there is "
+                                     "nothing to go on.")
+    elif info and not hidden:
         ue_only, basis = "no", "The store page was read and says nothing about being limited to Unreal Engine."
     elif by_epic:
         ue_only, basis = "likely", ("Published by Epic Games and the store page could not be read. Epic's own "
@@ -331,18 +344,38 @@ def license_info(cfg, net, state_dir, item):
         "unrealEngineOnlyStatement": stated,
         "aiTrainingForbidden": info.get("isAiForbidden"),
         "aiGenerated": info.get("isAiGenerated"),
-        "mature": info.get("isMature"),
-        "source": ("Fab listing" if info else
+        "mature": True if hidden else info.get("isMature"),
+        "source": ("store page hidden by Fab because the item is marked mature" if hidden else
+                   "Fab listing" if info else
                    "listing is no longer on Fab" if uid else "item has no Fab listing id"),
         "checked": time.strftime("%Y-%m-%d"),
     }
 
 
-def add_license(cfg, net, state_dir, item):
-    """Attach license details to an item; a lookup that fails is left for the next run."""
+def changelog(info):
+    """The seller's notes for each release of an item, oldest first, as plain text: [{date, notes}]."""
+    import html
+    out = []
+    for c in info.get("changelogs") or []:
+        if isinstance(c, dict):
+            text = re.sub(r"<br\s*/?>|</p>|</li>", "\n", c.get("content") or "", flags=re.I)
+            text = html.unescape(re.sub(r"<[^>]+>", "", text))
+            out.append({"date": c.get("publishedAt"),
+                        "notes": "\n".join(l.strip() for l in text.splitlines() if l.strip())})
+    return sorted(out, key=lambda c: c["date"] or "")
+
+
+def add_store_details(cfg, net, state_dir, item):
+    """Attach what the store page says (license, tags, changelog) to an item; a lookup that fails is left for the next run."""
     if "_license" not in item:
         try:
-            item["_license"] = license_info(cfg, net, state_dir, item)
+            uid = listing_uid(item)
+            info = get_listing(cfg, net, state_dir, uid) if uid else {}
+            item["_license"] = license_info(cfg, net, state_dir, item, info)
+            # null when the store page is hidden (mature): not known, rather than none
+            item["_tags"] = None if info.get("hiddenAsMature") else [
+                t["name"] for t in info.get("tags") or [] if isinstance(t, dict) and t.get("name")]
+            item["_changelog"] = None if info.get("hiddenAsMature") else changelog(info)
         except (ItemError, HttpError):
             pass
     return item.get("_license")
@@ -548,7 +581,7 @@ def print_plan(cfg, rows, detail=True):
 
 
 def refresh_item_json(cfg, net, state_dir, rows, everything=False, report=False):
-    """Bring the fab.json of items already downloaded up to date (account and license details).
+    """Bring the fab.json of items already downloaded up to date (account, license, tags and changelog).
     everything: look every item's store page up again, not only the ones out of date."""
     stale, total = [], 0
     for r in rows:
@@ -557,23 +590,26 @@ def refresh_item_json(cfg, net, state_dir, rows, everything=False, report=False)
         if not old:
             continue
         total += 1
-        if everything or (r["item"].get("_account") and not old.get("account")) or license_stale(old):
+        if everything or (r["item"].get("_account") and not old.get("account")) or store_stale(old):
             stale.append((r["item"], path, old))
     look = dict(cfg, formats_cache_days=0) if everything else cfg      # 0: ignore saved store pages
-    need = sum(1 for _, _, old in stale if everything or license_stale(old))
+    need = sum(1 for _, _, old in stale if everything or store_stale(old))
     if need:
-        log("%s license details of %d items already downloaded (one small request each)..."
+        log("%s store details (license, tags, changelog) of %d items already downloaded (one small request each, unless "
+            "looked up recently)..."
             % ("Re-checking" if everything else "Adding", need))
         PROGRESS.phase("Updating fab.json files", total=len(stale), unit="items")
     failed = 0
     for i, (it, path, old) in enumerate(stale, 1):
         if not old.get("account") and it.get("_account"):
             old["account"] = it["_account"]
-        if everything or license_stale(old):
+        if everything or store_stale(old):
             if everything:
                 it.pop("_license", None)
-            if add_license(look, net, state_dir, it):
+            if add_store_details(look, net, state_dir, it):
                 old["license"] = it["_license"]
+                old["tags"] = it["_tags"]
+                old["changelog"] = it["_changelog"]
             else:
                 failed += 1
         write_json(path, old)
