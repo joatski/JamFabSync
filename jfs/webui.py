@@ -243,16 +243,30 @@ def short_report(rep, limit=400):
     return out
 
 
+def show_folder(path):
+    """Open a folder in Explorer (or the system's file browser)."""
+    if not os.path.isdir(lp(path)):
+        raise Fatal("The folder is not there any more: %s" % path)
+    if os.name == "nt":
+        os.startfile(path)
+    else:
+        webbrowser.open("file://" + os.path.abspath(path))
+
+
 def open_item_folder(cfg, asset_id):
     """Show an item's folder in Explorer (only folders inside the download folder)."""
     name = next((e["folder"] for e in library_data(cfg)["items"] if e["id"] == asset_id and e["folder"]), None)
     if not name:
         raise Fatal("That item has no folder in the download folder yet.")
-    path = os.path.join(cfg["output_dir"], name)
-    if os.name == "nt":
-        os.startfile(path)
-    else:
-        webbrowser.open("file://" + os.path.abspath(path))
+    show_folder(os.path.join(cfg["output_dir"], name))
+
+
+def open_installed_folder(cfg, asset_id, project):
+    """Show where an item was installed in a project (only places recorded by an install)."""
+    hit = next((x for x in installed_in(cfg, asset_id) if (x["project"] or "").lower() == project.lower()), None)
+    if not hit:
+        raise Fatal("There is no record of installing that item into that project.")
+    show_folder(hit["folder"])
 
 
 def checklist(cfg, state_dir, pending, many_accounts):
@@ -627,6 +641,9 @@ class Window:
                 load_config(self.args.config), str(b.get("id") or ""), str(b.get("project") or ""),
                 library_item(load_config(self.args.config), str(b.get("id") or ""))))),
             ("POST", "/library/install/run"): install_run,
+            ("POST", "/library/open-installed"): lambda b, q: (open_installed_folder(
+                load_settings(self.args.config)[0], str(b.get("id") or ""), str(b.get("project") or "")),
+                json_reply({}))[1],
             ("POST", "/library/open"): lambda b, q: (open_item_folder(load_settings(self.args.config)[0],
                                                                       str(b.get("id") or "")), json_reply({}))[1],
             ("GET", "/config"): lambda b, q: (200, HTML, page_with_data(

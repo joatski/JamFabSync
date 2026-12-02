@@ -382,7 +382,20 @@ def install(cfg, asset_id, project_path, expect, item=None):
     return 0
 
 
+def installed_folder(record):
+    """Where an install put things in the project: the pack's one folder in Content (or the plugin's folder);
+    Content itself when the pack spread over several folders."""
+    base = os.path.join(os.path.dirname(record["project"]), *record.get("where", "Content").split("/"))
+    tops = {rel.split("/")[0] for rel in record.get("files") or {} if "/" in rel}
+    if record.get("where", "Content") == "Content" and len(tops) == 1:
+        inner = os.path.join(base, tops.pop())
+        if os.path.isdir(lp(inner)):
+            return inner
+    return base
+
+
 def installed_in(cfg, asset_id):
-    """Projects this item was installed into: [{project, when, engineVersion}]."""
-    return [{"project": v.get("project"), "when": v.get("when"), "engineVersion": v.get("engineVersion")}
+    """Projects this item was installed into: [{project, when, engineVersion, folder}]."""
+    return [{"project": v.get("project"), "when": v.get("when"), "engineVersion": v.get("engineVersion"),
+             "folder": installed_folder(v)}
             for k, v in (read_json(installs_path(cfg), {}) or {}).items() if k.endswith("|" + asset_id)]

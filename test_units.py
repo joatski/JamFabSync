@@ -321,6 +321,8 @@ class Install(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.project, "Content", ".DS_Store")), "junk is left out")
         self.assertEqual(self.counts(self.check()), {"add": 0, "update": 0, "remove": 0, "same": 2})
         self.assertEqual(self.ins.installed_in(self.cfg, "aaaaaaaa1111")[0]["engineVersion"], "5.8")
+        self.assertEqual(self.ins.installed_in(self.cfg, "aaaaaaaa1111")[0]["folder"],
+                         os.path.join(self.project, "Content", "PetZoo"), "the pack's own folder in the project")
 
     def test_a_newer_pack_into_an_older_project_warns(self):
         with open(os.path.join(self.project, "MyGame.uproject"), "w") as f:
