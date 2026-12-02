@@ -128,13 +128,13 @@ def library_items(cfg, accounts=None):
     """The items in the signed-in accounts' libraries, as last read from Fab (no requests)."""
     state_dir = state_dir_of(cfg)
     items, seen = [], set()
-    for a in list_accounts() if accounts is None else accounts:
+    for k, a in enumerate(list_accounts() if accounts is None else accounts):
         mine = read_json(os.path.join(state_dir, "library-%s.json" % safe_id(a["account_id"])), []) or []
         for n, it in enumerate(mine):
             if isinstance(it, dict) and it.get("assetId") and it["assetId"] not in seen:
                 seen.add(it["assetId"])
                 it["_account"] = account_label(a)
-                it["_order"] = n / max(1, len(mine) - 1)     # Fab lists the newest first; 0 = newest
+                it["_order"] = k + n / len(mine)              # account by account, each in Fab's order
                 items.append(it)
     return items
 
@@ -174,7 +174,7 @@ def library_data(cfg, incomplete=()):
             "downloads": downloads, "bytes": sum(d["bytes"] for d in downloads),
             "when": max((d["when"] or "" for d in downloads), default=""),
             "versions": [v.replace("UE_", "") for v in versions],
-            "incomplete": it["assetId"] in incomplete, "order": it.get("_order", 1),
+            "incomplete": it["assetId"] in incomplete, "order": it.get("_order", 1e9),
             "folder": os.path.basename(item_dir(cfg, it)) if os.path.isdir(lp(item_dir(cfg, it))) else None})
     return {"items": entries, "outputDir": cfg["output_dir"], "free": free_space(cfg["output_dir"]),
             "accounts": len(accounts)}
@@ -210,7 +210,8 @@ def checklist(cfg, state_dir, pending, many_accounts):
             "path": it.get("_catpath") or [it.get("listingType") or "Other"],
             "seller": it.get("seller") or "", "account": it.get("_account") if many_accounts else None,
             "ue": ue, "other": r.get("other") or [], "problem": r.get("problem"),
-            "size": r.get("need") or 0, "checked": it["assetId"] in before, "order": it.get("_order", 1)})
+            "size": r.get("need") or 0, "checked": it["assetId"] in before, "order": it.get("_order", 1e9),
+            "accountName": it.get("_account")})
     try:
         free = free_space(cfg["output_dir"])
     except OSError:

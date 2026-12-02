@@ -799,7 +799,7 @@ def window_test(cfg_path):
         chk = get("/choose").decode("utf-8")
         assert "Pack B older" in chk and "Pack A" not in chk, "the checklist must follow the category"
         assert '"path": ["Audio", "Sound Effects", "Impacts"]' in chk, "the item's place in Fab's hierarchy"
-        assert '"order": 0.25' in chk and 'value="order"' in chk, "Pack B is 2nd of 5 in the library listing"
+        assert '"order": 0.2,' in chk and 'value="order"' in chk, "Pack B is 2nd of 5 in the library listing"
         win.start = lambda title, argv=None, fn=None: started.append(argv)
         assert post("/choose/save", {"assetIds": ["bbbbbbbb2222", "aaaaaaaa1111"], "start": True}) == b"saved"
         assert started == [["sync", "--selected"]], started
@@ -821,7 +821,7 @@ def window_test(cfg_path):
         b_item = next(i for i in data["items"] if i["title"] == "Pack B older")
         assert b_item["path"] == ["Audio", "Sound Effects", "Impacts"] and b_item["versions"] == ["5.4", "5.5", "5.8"]
         orders = [i["order"] for i in data["items"]]
-        assert orders[0] == 0 and orders[-1] == 1 and orders == sorted(orders), "place in the library listing"
+        assert orders == [0, 0.2, 0.4, 0.6, 0.8], "place in the library listing, account by account"
         try:
             post("/library/open", {"id": "aaaaaaaa1111"})
             raise AssertionError("an item without a folder cannot be opened")

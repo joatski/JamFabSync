@@ -83,7 +83,7 @@ def load_rows(cfg, net, args):
         log("Reading library%s..." % (" of " + sess.label if len(sessions) > 1 else ""))
         mine = fetch_library(cfg, sess, state_dir, cached=args.cached)
         for n, it in enumerate(mine):
-            it["_order"] = n / max(1, len(mine) - 1)       # Fab lists the newest first; 0 = newest
+            it["_order"] = i + n / len(mine)                # account by account, each in Fab's order
         fresh = [it for it in mine if it["assetId"] not in owner]
         for it in fresh:
             owner[it["assetId"]] = sess

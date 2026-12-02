@@ -46,12 +46,14 @@
   <h1>Choose what to download</h1>
   <div class="bar">
     <input type="search" id="q" placeholder="Search title, seller, category..." autofocus>
-    <select id="sort" title="Fab gives no purchase dates, but lists each library newest first; 'newest' follows that order">
+    <select id="sort" title="Fab gives no purchase dates; this follows the order Fab lists each library in, which puts the most
+      recently added first. With several accounts it goes account by account.">
       <option value="size">Biggest first</option>
-      <option value="order">Newest in your library first</option>
+      <option value="order">Newest first (account by account)</option>
       <option value="title">Name</option>
       <option value="type">Category</option>
     </select>
+    <select id="acct" hidden><option value="">All accounts</option></select>
     <select id="cat" title="Fab's types and categories; picking one includes everything under it"><option value="">All types and categories</option></select>
     <button id="save">Save</button>
     <button id="go" class="primary">Save and download</button>
@@ -88,8 +90,9 @@ for (const i of items) i.type = i.path.join(" / ");
 function shown() {
   const q = document.getElementById("q").value.trim().toLowerCase();
   const c = document.getElementById("cat").value;
+  const a = document.getElementById("acct").value;
   return items.filter(i =>
-    (!c || i.key.startsWith(c)) &&
+    (!c || i.key.startsWith(c)) && (!a || i.accountName === a) &&
     (!q || [i.title, i.seller, ...i.path].join(" ").toLowerCase().includes(q)));
 }
 
@@ -205,6 +208,12 @@ document.getElementById("sort").addEventListener("change", e => {
   render();
 });
 document.getElementById("cat").addEventListener("change", render);
+document.getElementById("acct").addEventListener("change", render);
+const accountNames = [...new Set(items.map(i => i.accountName).filter(Boolean))];
+if (accountNames.length > 1) {                  // several accounts: let them be looked at one by one
+  document.getElementById("acct").hidden = false;
+  for (const n of accountNames) document.getElementById("acct").append(el("option", {value: n, textContent: n}));
+}
 document.getElementById("allBox").addEventListener("click", e => {
   const list = shown();
   tickShown(!list.every(i => picked.has(i.id)));       // all ticked: untick them; otherwise tick them all
