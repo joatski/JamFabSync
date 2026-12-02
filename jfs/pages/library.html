@@ -31,9 +31,8 @@
   .what div { overflow-wrap: anywhere; }
   td.what { min-width: 180px; }
   .what .n { color: var(--muted); font-variant-numeric: tabular-nums; }
-  /* not downloaded yet: slightly greyed out */
-  tr.missing td { opacity: .55; }
-  tr.missing:hover td { opacity: .8; }
+  /* not downloaded yet: a faint grey row */
+  tr.missing td { background: color-mix(in srgb, var(--text) 4%, var(--panel)); }
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--line); color: var(--muted); }
   .tag.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
   .tag.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
