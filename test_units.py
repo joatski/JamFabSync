@@ -249,5 +249,114 @@ class Library(unittest.TestCase):
         self.assertEqual(describe(ValueError("bad")), "ValueError: bad")
 
 
+class Install(unittest.TestCase):
+    """Putting a downloaded pack into a project: checks first, then the copy, then an update."""
+
+    def setUp(self):
+        from jfs import install as ins
+        self.ins = ins
+        self.work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.work, True)
+        out = os.path.join(self.work, "out")
+        self.cfg = dict(DEFAULTS, output_dir=out)
+        self.pack = os.path.join(out, "Pet Zoo [aaaaaaaa]", "UE_5.8")
+        self.files = {"Content/PetZoo/Cat.uasset": b"cat" * 100, "Content/PetZoo/Maps/Zoo.umap": b"map" * 50}
+        for rel, data in self.files.items():
+            self.put(os.path.join(self.pack, rel), data)
+        self.put(os.path.join(self.pack, "Content", ".DS_Store"), b"junk")
+        os.makedirs(os.path.join(out, ".jamfabsync"))
+        with open(os.path.join(out, ".jamfabsync", "state.json"), "w") as f:
+            json.dump({"assets": {"aaaaaaaa1111": {"title": "Pet Zoo", "engineVersion": "5.8",
+                                                   "dir": "Pet Zoo [aaaaaaaa]/UE_5.8"}}}, f)
+        self.project = os.path.join(self.work, "MyGame")
+        self.put(os.path.join(self.project, "MyGame.uproject"), json.dumps({"EngineAssociation": "5.8"}).encode())
+        os.makedirs(os.path.join(self.project, "Content"))
+
+    def put(self, path, data):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+
+    def check(self, where=None):
+        return self.ins.check_install(self.cfg, "aaaaaaaa1111", where or self.project)
+
+    def counts(self, r):
+        return {k: len(r[k]) for k in ("add", "update", "remove", "same")}
+
+    def test_any_folder_of_the_project_will_do(self):
+        for where in (self.project, os.path.join(self.project, "MyGame.uproject"), os.path.join(self.project, "Content")):
+            r = self.check(where)
+            self.assertEqual(r["dest"], os.path.join(self.project, "Content"), where)
+        with self.assertRaises(Fatal):
+            self.check(self.work)
+
+    def test_a_clean_pack_into_a_matching_project(self):
+        r = self.check()
+        self.assertEqual((r["errors"], r["warnings"]), ([], []))
+        self.assertEqual(self.counts(r), {"add": 2, "update": 0, "remove": 0, "same": 0})
+        self.assertEqual(r["folders"], ["Content/PetZoo"])
+        self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 2, "update": 0, "remove": 0})
+        with open(os.path.join(self.project, "Content", "PetZoo", "Cat.uasset"), "rb") as f:
+            self.assertEqual(f.read(), self.files["Content/PetZoo/Cat.uasset"])
+        self.assertFalse(os.path.exists(os.path.join(self.project, "Content", ".DS_Store")), "junk is left out")
+        self.assertEqual(self.counts(self.check()), {"add": 0, "update": 0, "remove": 0, "same": 2})
+        self.assertEqual(self.ins.installed_in(self.cfg, "aaaaaaaa1111")[0]["engineVersion"], "5.8")
+
+    def test_a_newer_pack_into_an_older_project_warns(self):
+        with open(os.path.join(self.project, "MyGame.uproject"), "w") as f:
+            json.dump({"EngineAssociation": "5.6"}, f)
+        r = self.check()
+        self.assertTrue(any("newer than this project's 5.6" in w for w in r["warnings"]), r["warnings"])
+
+    def test_a_pack_that_spreads_out_warns(self):
+        self.put(os.path.join(self.pack, "Config", "DefaultInput.ini"), b"x")
+        self.put(os.path.join(self.pack, "Content", "Other", "Thing.uasset"), b"x")
+        self.put(os.path.join(self.pack, "Content", "Loose.uasset"), b"x")
+        r = self.check()
+        text = " ".join(r["warnings"])
+        self.assertIn("Besides Content, the pack holds Config", text)
+        self.assertIn("does not keep to one folder in Content", text)
+        self.assertIn("Content/Loose.uasset (a file)", text)
+
+    def test_an_update_replaces_and_removes_only_its_own_files(self):
+        self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 2, "update": 0, "remove": 0})
+        self.put(os.path.join(self.project, "Content", "PetZoo", "Mine.uasset"), b"the project's own")
+        time.sleep(1.1)
+        self.put(os.path.join(self.pack, "Content", "PetZoo", "Cat.uasset"), b"a new cat")
+        os.remove(os.path.join(self.pack, "Content", "PetZoo", "Maps", "Zoo.umap"))
+        r = self.check()
+        self.assertEqual((r["update"], r["remove"], r["add"]), (["PetZoo/Cat.uasset"], ["PetZoo/Maps/Zoo.umap"], []))
+        with self.assertRaises(Fatal):                  # what was agreed to no longer matches
+            self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 2, "update": 0, "remove": 0})
+        self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 0, "update": 1, "remove": 1})
+        content = os.path.join(self.project, "Content", "PetZoo")
+        self.assertFalse(os.path.exists(os.path.join(content, "Maps", "Zoo.umap")))
+        with open(os.path.join(content, "Mine.uasset"), "rb") as f:
+            self.assertEqual(f.read(), b"the project's own", "files the pack did not put there are left alone")
+
+    @unittest.skipUnless(os.name == "nt", "file locks as Windows has them")
+    def test_files_in_use_stop_it(self):
+        import ctypes
+        self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 2, "update": 0, "remove": 0})
+        self.put(os.path.join(self.pack, "Content", "PetZoo", "Cat.uasset"), b"a new cat")
+        held = os.path.join(self.project, "Content", "PetZoo", "Cat.uasset")
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateFileW.restype = ctypes.c_void_p
+        h = k32.CreateFileW(held, 0x80000000, 0, None, 3, 0, None)    # read, shared with nobody, like an editor
+        self.addCleanup(k32.CloseHandle, ctypes.c_void_p(h))
+        r = self.check()
+        self.assertTrue(any("in use by another program" in e for e in r["errors"]), r["errors"])
+        with self.assertRaises(Fatal):
+            self.ins.install(self.cfg, "aaaaaaaa1111", self.project, {"add": 0, "update": 1, "remove": 0})
+
+    def test_unfinished_downloads_and_complete_projects_are_refused(self):
+        os.makedirs(os.path.join(self.cfg["output_dir"], ".jamfabsync", "staging", "aaaaaaaa1111"))
+        with self.assertRaises(Fatal):
+            self.check()
+        os.rmdir(os.path.join(self.cfg["output_dir"], ".jamfabsync", "staging", "aaaaaaaa1111"))
+        r = self.ins.check_install(self.cfg, "aaaaaaaa1111", self.project, {"distributionMethod": "COMPLETE_PROJECT"})
+        self.assertTrue(r["errors"])
+
+
 if __name__ == "__main__":
     unittest.main()

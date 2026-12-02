@@ -47,7 +47,7 @@ The window is a page in your browser, served by the terminal you started JamFabS
   - Buttons to plan and choose, download the chosen items, download everything, update `fab.json` files, and list the library or what's on disk.
   - Under "Only some items", options to work on one type or category, a title, or one account, or to reuse the last library listing.
   - Your signed-in accounts, with Sign out, and the place to add one.
-- **Library:** everything in your libraries, downloaded or not. Not-yet-downloaded items have a faint grey background, and unfinished ones are tagged "Incomplete". For each item it shows what is on disk (the Unreal Engine version and other formats, with sizes and when they were downloaded), with an **Open folder** button. Search, filter by Fab's categories, by downloaded or not, and by account, and sort by name, newest first (account by account), category, size or download date. It shows your libraries as last read from Fab; it does not read them again.
+- **Library:** everything in your libraries, downloaded or not. Not-yet-downloaded items have a faint grey background, and unfinished ones are tagged "Incomplete". For each item it shows what is on disk (the Unreal Engine version and other formats, with sizes and when they were downloaded) and which projects it was installed into. The buttons on each row: a magnifying glass to show the item's folder in Explorer, **Install...** to put its Unreal Engine pack into one of your projects (see [Installing into a project](#installing-into-a-project)), and **Download** for items not downloaded yet. Search, filter by Fab's categories, by downloaded or not, and by account, and sort by name, newest first (account by account), category, size or download date. It shows your libraries as last read from Fab; it does not read them again.
 - **Choose:** the checklist from "Plan and choose" (see [Choosing what to download](#choosing-what-to-download)). It opens by itself when a plan finishes.
 - **Output:** everything JamFabSync prints, live.
 - **Settings:** the settings page (see [Settings](#settings)).
@@ -74,6 +74,25 @@ The category filter follows Fab's own hierarchy: type › category › sub-categ
 - **Save and download** starts downloading straight away.
 
 The first plan is slow: it makes a few requests per item to look up each pack's size (which means downloading its manifest, up to a few MB for big packs), each item's list of formats, and Fab's category list. Later plans reuse what was looked up for a week (see `formats_cache_days` under [Settings](#settings)), so they are much quicker.
+
+## Installing into a project
+
+**Install...** on the Library tab copies a downloaded Unreal Engine pack into one of your Unreal Engine projects. Pick the project from the projects Unreal Engine remembers opening, with **Browse...**, or by typing a path: the `.uproject` file, the project folder, or any folder inside it (such as `Content`) all work. Then press **Check**; nothing is copied until you press **Install**.
+
+Where things go:
+
+- **Asset packs:** the pack's `Content` goes into the project's `Content`, keeping its folders exactly as they are. Unreal finds assets by their path, so they cannot be moved somewhere else.
+- **Plugins:** into the project's `Plugins` folder, in a folder named after the plugin.
+- **Complete projects** are not installed into other projects: open their `.uproject` from the item's folder instead.
+
+The check shows how many files would be new, replaced, removed or are already there (with the lists), how much would be copied, and anything worth knowing first:
+
+- **Engine versions:** a warning when the pack is for a newer engine than the project (assets saved in a newer engine cannot be opened by an older one), and for plugins when the versions differ at all (their code is built for one engine version).
+- **Untidy packs:** a warning when the pack holds anything besides `Content` (only `Content` is installed; a `Config` folder may hold settings such as input mappings the pack expects), or puts more than one folder or loose files in `Content`, since such a pack can mix with or overwrite other packs' files. World Partition map data (`__ExternalActors__`, `__ExternalObjects__`) is expected for packs with maps and goes into the project's shared folders of the same name.
+- **Installing again:** files the earlier install put there and the new version no longer has are removed; files the project or other packs put in the same folders are never touched.
+- **What stops it:** Unreal Editor having the project open, project files that another program is holding, not enough free space, or a download that is not finished.
+
+The install itself runs like the other jobs, with its progress in the status bar.
 
 ## Using the terminal
 
@@ -281,7 +300,7 @@ It doesn't sign in to Epic for real or open pages in a browser. It ends with `OK
 |---|---|
 | `jamfabsync.py` | Start here: `py jamfabsync.py ...` |
 | `JamFabSync.cmd` | Double-click to open the window. |
-| `jfs/` | The code. `commands.py` (the commands), `webui.py` (the window and pages), `download.py` (packs, chunks, files), `fab.py` (library, formats, licenses, the plan), `accounts.py` (sign-in), `settings.py`, `net.py` (paced HTTP), `core.py` (shared basics), `bps.py` (reads Unreal Engine pack manifests and chunks). |
+| `jfs/` | The code. `commands.py` (the commands), `webui.py` (the window and pages), `download.py` (packs, chunks, files), `install.py` (installing packs into projects), `fab.py` (library, formats, licenses, the plan), `accounts.py` (sign-in), `settings.py`, `net.py` (paced HTTP), `core.py` (shared basics), `bps.py` (reads Unreal Engine pack manifests and chunks). |
 | `jfs/pages/` | The window, the checklist and the settings page, with the CSS and JavaScript they share. |
 | `test_offline.py`, `test_units.py` | The tests (see [Tests](#tests)). |
 | `docs/window.png` | Screenshot of the window, used in this README. |

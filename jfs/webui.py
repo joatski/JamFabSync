@@ -12,6 +12,7 @@ from .core import sync_running, take_lock, json_reply, CMD, PAGES, all_records, 
 from .net import Net
 from .settings import check_config, load_config, load_settings, save_settings_from_page, settings_page_data, user_settings_path
 from .accounts import account_label, list_accounts, login_with_pasted
+from .install import check_install, install, installed_in, recent_projects
 from .fab import LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir
 
 
@@ -174,10 +175,46 @@ def library_data(cfg, incomplete=()):
             "downloads": downloads, "bytes": sum(d["bytes"] for d in downloads),
             "when": max((d["when"] or "" for d in downloads), default=""),
             "versions": [v.replace("UE_", "") for v in versions],
-            "incomplete": it["assetId"] in incomplete, "order": it.get("_order", 1e9),
+            "incomplete": it["assetId"] in incomplete,
+            "canInstall": bool(downloads and any(d["what"].startswith("Unreal Engine") for d in downloads)
+                               and it.get("distributionMethod") != "COMPLETE_PROJECT"),
+            "completeProject": it.get("distributionMethod") == "COMPLETE_PROJECT",
+            "installedIn": installed_in(cfg, it["assetId"]), "order": it.get("_order", 1e9),
             "folder": os.path.basename(item_dir(cfg, it)) if os.path.isdir(lp(item_dir(cfg, it))) else None})
     return {"items": entries, "outputDir": cfg["output_dir"], "free": free_space(cfg["output_dir"]),
             "accounts": len(accounts)}
+
+
+def pick_project_file():
+    """Ask for a .uproject file with the system's file picker; None when cancelled or not possible."""
+    try:
+        import tkinter
+        from tkinter import filedialog
+    except ImportError:
+        return None
+    root = tkinter.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    try:
+        path = filedialog.askopenfilename(parent=root, title="Pick the Unreal Engine project to install into",
+                                          filetypes=[("Unreal Engine project", "*.uproject"), ("All files", "*.*")])
+    finally:
+        root.destroy()
+    return os.path.normpath(path) if path else None
+
+
+def library_item(cfg, asset_id):
+    return next((it for it in library_items(cfg) if it["assetId"] == asset_id), {})
+
+
+def short_report(rep, limit=400):
+    """An install check for the page: file lists cut to a readable length, with their full counts."""
+    out = dict(rep)
+    for k in ("add", "update", "same", "remove"):
+        if k in rep:
+            out[k + "Count"] = len(rep[k])
+            out[k] = rep[k][:limit]
+    return out
 
 
 def open_item_folder(cfg, asset_id):
@@ -511,6 +548,15 @@ class Window:
             log("\nDeleted the partial downloads of %d items (%s freed)." % (len(found), mb(freed)))
             return json_reply({"deleted": len(found), "freed": freed})
 
+        def install_run(b, q):
+            cfg = load_config(self.args.config)
+            aid, project = str(b.get("id") or ""), str(b.get("project") or "")
+            item = library_item(cfg, aid)
+            expect = {k: int((b.get("expect") or {}).get(k, -1)) for k in ("add", "update", "remove")}
+            self.start("Install " + (item.get("title") or aid),
+                       fn=lambda cfg, net: install(cfg, aid, project, expect, item))
+            return json_reply({"started": True})
+
         def stop(b, q):
             self.stop()
             return json_reply({"ok": True})
@@ -549,6 +595,12 @@ class Window:
             ("GET", "/library"): lambda b, q: (200, HTML, page_with_data("library.html", library_data(
                 load_settings(self.args.config)[0],
                 {e["id"] for e in self.incomplete(load_settings(self.args.config)[0]) or []}))),
+            ("GET", "/library/projects"): lambda b, q: json_reply(recent_projects()),
+            ("POST", "/library/browse"): lambda b, q: json_reply({"path": pick_project_file()}),
+            ("POST", "/library/install/check"): lambda b, q: json_reply(short_report(check_install(
+                load_config(self.args.config), str(b.get("id") or ""), str(b.get("project") or ""),
+                library_item(load_config(self.args.config), str(b.get("id") or ""))))),
+            ("POST", "/library/install/run"): install_run,
             ("POST", "/library/open"): lambda b, q: (open_item_folder(load_settings(self.args.config)[0],
                                                                       str(b.get("id") or "")), json_reply({}))[1],
             ("GET", "/config"): lambda b, q: (200, HTML, page_with_data(

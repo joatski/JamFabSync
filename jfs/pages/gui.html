@@ -291,6 +291,11 @@ window.addEventListener("message", async e => {
     try { await runAction("plan"); }
     catch (err) { e.source.postMessage({type: "run-error", text: err.message}, location.origin); }
   }
+  if (e.data.type === "download" && e.data.id) {                  // a Download button in the Library tab
+    try { await post("/api/run", {action: "sync", only: e.data.id}); show("output"); refresh(); }
+    catch (err) { e.source.postMessage({type: "run-error", text: err.message}, location.origin); }
+  }
+  if (e.data.type === "show" && e.data.tab) { show(e.data.tab); refresh(); }
 });
 
 function scrollLog() { if ($("follow").checked) { const p = $("log"); p.scrollTop = p.scrollHeight; } }

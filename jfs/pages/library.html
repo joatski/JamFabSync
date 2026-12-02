@@ -36,7 +36,32 @@
   .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--line); color: var(--muted); }
   .tag.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
   .tag.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
-  td.act button { font-size: 12px; padding: 3px 8px; white-space: nowrap; }
+  td.act { white-space: nowrap; }
+  td.act button { font-size: 12px; padding: 3px 8px; white-space: nowrap; margin: 0 2px 2px 0; vertical-align: middle; }
+  td.act button.icon { padding: 3px 6px; line-height: 0; }
+  td.act button.icon svg { width: 15px; height: 15px; }
+  .installed { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  /* the install dialog */
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
+           width: min(760px, calc(100% - 30px)); padding: 18px 20px; max-height: calc(100vh - 40px); }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog h2 { font-size: 16px; margin: 0 0 10px; }
+  dialog label.l { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+  dialog select, dialog input[type=text] { width: 100%; }
+  .row2 { display: flex; gap: 8px; }
+  .row2 input { flex: 1; }
+  .msgs div { padding: 6px 10px; border-radius: 6px; margin: 6px 0; font-size: 13px; }
+  .msgs .w { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .msgs .e { background: color-mix(in srgb, var(--warn) 28%, transparent); font-weight: 600; }
+  .msgs .n { color: var(--muted); padding: 2px 10px; }
+  .counts { display: flex; gap: 18px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .counts b { font-size: 18px; display: block; font-variant-numeric: tabular-nums; }
+  .counts span { font-size: 12px; color: var(--muted); }
+  details.files { font-size: 12px; margin: 4px 0; }
+  details.files ul { max-height: 160px; overflow: auto; margin: 4px 0; padding-left: 18px; font-family: ui-monospace, Consolas, monospace; }
+  .dlg-actions { display: flex; gap: 8px; margin-top: 14px; align-items: center; }
+  .dlg-actions .primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  .dlg-actions .err { color: var(--warn); font-size: 12px; }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
 </style>
 </head>
@@ -78,6 +103,22 @@
   <div class="empty" id="empty" hidden></div>
   <div class="filtered" id="filtered" hidden></div>
 </main>
+<dialog id="dlg">
+  <h2 id="dlgTitle">Install</h2>
+  <label class="l" for="proj">Project (the .uproject, its folder, or any folder inside it)</label>
+  <select id="recent"><option value="">Recent projects...</option></select>
+  <div class="row2" style="margin-top:6px">
+    <input type="text" id="proj" placeholder="e.g. E:/home/MyGame/MyGame.uproject">
+    <button id="browse" type="button">Browse...</button>
+    <button id="check" type="button">Check</button>
+  </div>
+  <div id="report"></div>
+  <div class="dlg-actions">
+    <button id="go" type="button" class="primary" hidden>Install</button>
+    <button id="cancel" type="button">Cancel</button>
+    <span class="err" id="dlgErr"></span>
+  </div>
+</dialog>
 <script>
 /*COMMON_JS*/
 const DATA = /*DATA*/null;
@@ -103,6 +144,102 @@ function shown() {
     (!st || (st === "yes") === i.done) &&
     (!q || [i.title, i.seller, ...i.path].join(" ").toLowerCase().includes(q)));
 }
+
+// a magnifying glass, like Unreal Engine's "Browse to Asset"
+const BROWSE_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">' +
+  '<circle cx="6.8" cy="6.8" r="4.6"/><path d="M10.3 10.3 14.2 14.2"/></svg>';
+
+const page = location.pathname.replace(/\/$/, "");
+async function call(path, body) {
+  const r = await fetch(page + path, body === undefined ? {} : {method: "POST",
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.error || "HTTP " + r.status);
+  return data;
+}
+
+// ---- installing a pack into a project
+let target = null, checked = null;
+const $ = id => document.getElementById(id);
+
+async function openInstall(i) {
+  target = i; checked = null;
+  $("dlgTitle").textContent = "Install " + i.title + " into a project";
+  $("report").replaceChildren(); $("go").hidden = true; $("dlgErr").textContent = "";
+  $("dlg").showModal();
+  if ($("recent").options.length <= 1) {
+    try {
+      for (const p of await call("/projects"))
+        $("recent").append(el("option", {value: p.path,
+          textContent: p.name + "  (Unreal Engine " + (p.engine || "?") + ")  " + p.path}));
+    } catch (e) {}
+  }
+}
+$("recent").addEventListener("change", () => { if ($("recent").value) { $("proj").value = $("recent").value; check(); } });
+$("browse").addEventListener("click", async () => {
+  try { const r = await call("/browse", {}); if (r.path) { $("proj").value = r.path; check(); } }
+  catch (e) { $("dlgErr").textContent = e.message; }
+});
+$("check").addEventListener("click", () => check());
+$("proj").addEventListener("keydown", e => { if (e.key === "Enter") check(); });
+$("cancel").addEventListener("click", () => $("dlg").close());
+
+function fileList(label, files, count) {
+  if (!count) return null;
+  return el("details", {className: "files"}, el("summary", {textContent: label + " (" + count + ")"}),
+    el("ul", {}, ...files.map(f => el("li", {textContent: f})),
+       count > files.length ? el("li", {textContent: "... and " + (count - files.length) + " more"}) : null));
+}
+
+async function check() {
+  $("dlgErr").textContent = ""; $("go").hidden = true; checked = null;
+  if (!$("proj").value.trim()) { $("dlgErr").textContent = "Pick a project first."; return; }
+  $("report").replaceChildren(el("p", {className: "sub", textContent: "Checking..."}));
+  let r;
+  try { r = await call("/install/check", {id: target.id, project: $("proj").value}); }
+  catch (e) { $("report").replaceChildren(); $("dlgErr").textContent = e.message; return; }
+  const p = r.project;
+  const box = el("div");
+  box.append(el("p", {className: "sub", textContent: "Project " + p.name + " (Unreal Engine " + (p.engine || "?") + ")  " +
+    p.folder + "   \u2190   pack for Unreal Engine " + r.packEngine + (r.where ? ", into " + r.where : "")}));
+  const msgs = el("div", {className: "msgs"});
+  for (const t of r.errors) msgs.append(el("div", {className: "e", textContent: t}));
+  for (const t of r.warnings) msgs.append(el("div", {className: "w", textContent: t}));
+  for (const t of r.notes) msgs.append(el("div", {className: "n", textContent: t}));
+  box.append(msgs);
+  if (r.addCount !== undefined) {
+    box.append(el("div", {className: "counts"},
+      ...[["addCount", "new"], ["updateCount", "replaced"], ["removeCount", "removed"], ["sameCount", "already there"]]
+        .map(([k, label]) => el("div", {}, el("b", {textContent: String(r[k])}), el("span", {textContent: label}))),
+      el("div", {}, el("b", {textContent: size(r.bytes)}), el("span", {textContent: "to copy"}))));
+    for (const x of [fileList("Files replaced", r.update, r.updateCount), fileList("Files removed (from the earlier install)", r.remove, r.removeCount),
+                     fileList("New files", r.add, r.addCount)]) if (x) box.append(x);
+  }
+  $("report").replaceChildren(box);
+  const work = (r.addCount || 0) + (r.updateCount || 0) + (r.removeCount || 0);
+  if (!r.errors.length && work) {
+    checked = {project: $("proj").value, expect: {add: r.addCount, update: r.updateCount, remove: r.removeCount}};
+    $("go").hidden = false;
+    $("go").textContent = r.warnings.length ? "Install anyway" : "Install";
+  }
+}
+
+$("go").addEventListener("click", async () => {
+  if (!checked) return;
+  try {
+    await call("/install/run", {id: target.id, project: checked.project, expect: checked.expect});
+    $("dlg").close();
+    window.parent.postMessage({type: "show", tab: "output"}, location.origin);
+  } catch (e) { $("dlgErr").textContent = e.message; }
+});
+
+function download(i) {
+  window.parent.postMessage({type: "download", id: i.id}, location.origin);
+}
+window.addEventListener("message", e => {
+  if (e.origin === location.origin && e.data && e.data.type === "run-error") alert(e.data.text);
+});
 
 async function openFolder(i) {
   try {
@@ -140,10 +277,26 @@ function render() {
     }
     const act = el("td", {className: "act"});
     if (i.folder) {
-      const b = el("button", {textContent: "Open folder", title: i.folder});
+      const b = el("button", {className: "icon", title: "Show in Explorer: " + i.folder, innerHTML: BROWSE_ICON});
       b.addEventListener("click", () => openFolder(i));
       act.append(b);
     }
+    if (i.canInstall) {
+      const b = el("button", {textContent: "Install...", title: "Copy the Unreal Engine pack into one of your projects"});
+      b.addEventListener("click", () => openInstall(i));
+      act.append(b);
+    }
+    if (!i.done) {
+      const b = el("button", {textContent: "Download", title: "Download this item now"});
+      b.addEventListener("click", () => download(i));
+      act.append(b);
+    }
+    for (const x of i.installedIn || [])
+      what.append(el("div", {className: "installed", textContent: "Installed in " +
+        x.project.split(/[\\/]/).pop().replace(/\.uproject$/i, "") + " (" + (x.when || "").slice(0, 10) + ")",
+        title: x.project}));
+    if (i.completeProject && i.done)
+      what.append(el("div", {className: "installed", textContent: "A complete project: open its .uproject from the folder"}));
     body.append(el("tr", {className: i.done ? "" : "missing"},
       el("td", {className: "thumb"}, img),
       el("td", {className: "title"}, title,
