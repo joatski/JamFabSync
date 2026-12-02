@@ -1,0 +1,18 @@
+  /* Shared by every JamFabSync page; put in place of the COMMON_CSS marker when a page is served. */
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f6f4; --panel: #ffffff; --text: #1d1d1b; --muted: #6b6b66; --line: #e2e1dc;
+    --accent: #2f6fdb; --accent-text: #ffffff; --warn: #b5531c; --ok: #2e7d4f; --row-on: #eaf1fd; --code: #f0efeb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --panel: #1f1f1d; --text: #ecebe6; --muted: #9a9993; --line: #33322f;
+      --accent: #5b92f0; --accent-text: #0d0d0c; --warn: #f0965c; --ok: #6cc795; --row-on: #22304a; --code: #121211;
+    }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  /* the column a table is sorted by: an arrow up (A to Z, smallest first) or down */
+  th.asc::after { content: " \25B2"; font-size: 9px; vertical-align: 1px; }
+  th.desc::after { content: " \25BC"; font-size: 9px; vertical-align: 1px; }
+  .filtered { text-align: center; color: var(--muted); font-size: 13px; padding: 14px 0 4px; }

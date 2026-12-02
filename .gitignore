@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+*.tmp*
+# personal settings, if kept next to the tool
+jamfabsync.ini
+*.migrated

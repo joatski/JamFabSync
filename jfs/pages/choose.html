@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JamFabSync: choose what to download</title>
+<style>
+/*COMMON_CSS*/
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 20px; }
+  h1 { font-size: 17px; margin: 0 0 10px; font-weight: 600; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bar input[type=search] { flex: 1 1 220px; min-width: 180px; }
+  input, select, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .totals { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--muted); }
+  .totals b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .totals .over { color: var(--warn); }
+  main { padding: 8px 20px 40px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; user-select: none; }
+  th.nosort { cursor: default; }
+  tr.on td { background: var(--row-on); }
+  td.check { width: 34px; }
+  td.check input { width: 18px; height: 18px; margin-top: 2px; }
+  th.check { width: 34px; white-space: nowrap; }
+  th.check input { width: 18px; height: 18px; margin: 0; vertical-align: middle; cursor: pointer; }
+  td.thumb { width: 108px; }
+  td.thumb img { width: 96px; height: 54px; object-fit: cover; border-radius: 4px; display: block; background: var(--line); }
+  .title a { color: var(--text); font-weight: 600; text-decoration: none; }
+  .title a:hover { text-decoration: underline; }
+  .sub { color: var(--muted); font-size: 12px; }
+  .warn { color: var(--warn); font-size: 12px; }
+  td.cat { min-width: 170px; }
+  td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  th.num { text-align: right; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+  .done { padding: 60px 20px; text-align: center; font-size: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Choose what to download</h1>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Search title, seller, category..." autofocus>
+    <select id="sort" title="Fab gives no purchase dates, but lists each library newest first; 'newest' follows that order">
+      <option value="size">Biggest first</option>
+      <option value="order">Newest in your library first</option>
+      <option value="title">Name</option>
+      <option value="type">Category</option>
+    </select>
+    <select id="cat" title="Fab's types and categories; picking one includes everything under it"><option value="">All types and categories</option></select>
+    <button id="save">Save</button>
+    <button id="go" class="primary">Save and download</button>
+  </div>
+  <div class="totals" id="totals"></div>
+</header>
+<main>
+  <table>
+    <thead><tr>
+      <th class="check" data-sort="picked" title="Sort by ticked; the box ticks or unticks everything shown"><input
+        type="checkbox" id="allBox" aria-label="Tick or untick everything shown"></th>
+      <th class="nosort"></th>
+      <th data-sort="title">Item</th>
+      <th data-sort="type">Category</th>
+      <th class="nosort">What gets downloaded</th>
+      <th class="num" data-sort="size">Size</th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" hidden>Nothing matches.</div>
+  <div class="filtered" id="filtered" hidden></div>
+</main>
+<script>
+/*COMMON_JS*/
+const DATA = /*DATA*/null;
+const items = DATA.items;
+const picked = new Set(items.filter(i => i.checked).map(i => i.id));
+let sortKey = "size", sortDir = -1;
+
+
+categoryOptions(items, document.getElementById("cat"), i => i.size);
+for (const i of items) i.type = i.path.join(" / ");
+
+function shown() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const c = document.getElementById("cat").value;
+  return items.filter(i =>
+    (!c || i.key.startsWith(c)) &&
+    (!q || [i.title, i.seller, ...i.path].join(" ").toLowerCase().includes(q)));
+}
+
+function render() {
+  for (const i of items) i.picked = picked.has(i.id) ? 1 : 0;
+  markSorted(sortKey, sortDir);
+  const list = shown().sort((a, b) => {
+    const x = a[sortKey], y = b[sortKey];
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sortDir;
+  });
+  const body = document.getElementById("rows");
+  body.replaceChildren();
+  for (const i of list) {
+    const box = el("input", {type: "checkbox", checked: picked.has(i.id)});
+    const tr = el("tr", {className: picked.has(i.id) ? "on" : ""});
+    box.addEventListener("change", () => {
+      box.checked ? picked.add(i.id) : picked.delete(i.id);
+      tr.className = box.checked ? "on" : "";
+      totals();
+    });
+    const img = i.thumb ? el("img", {src: i.thumb, loading: "lazy", alt: ""}) : el("img", {alt: ""});
+    const title = i.url ? el("a", {href: i.url, target: "_blank", rel: "noopener", textContent: i.title})
+                        : document.createTextNode(i.title);
+    const what = el("td");
+    if (i.ue) what.append(el("div", {textContent: "Unreal Engine " + i.ue.version + " (" + i.ue.how + ")  " + size(i.ue.size)}));
+    const fmts = {};
+    for (const o of i.other) {
+      const f = fmts[o.format] || (fmts[o.format] = {n: 0, size: 0, unknown: false});
+      f.n++; f.size += o.size || 0; f.unknown = f.unknown || o.size == null;
+    }
+    for (const [k, f] of Object.entries(fmts))
+      what.append(el("div", {textContent: k + (f.n > 1 ? " (" + f.n + " files)" : "") + "  " + (f.unknown && !f.size ? "?" : size(f.size))}));
+    if (i.problem) what.append(el("div", {className: "warn", textContent: i.problem}));
+    tr.append(
+      el("td", {className: "check"}, box),
+      el("td", {className: "thumb"}, img),
+      el("td", {className: "title"}, title,
+         el("div", {className: "sub", textContent: [i.seller, i.account ? "account: " + i.account : ""].filter(Boolean).join(" · ")})),
+      el("td", {className: "cat"}, el("div", {textContent: i.path[0]}), el("div", {className: "sub", textContent: i.path.slice(1).join(" › ")})),
+      what,
+      el("td", {className: "num", textContent: size(i.size)}));
+    tr.addEventListener("click", e => {
+      if (e.target.closest("a") || e.target === box) return;
+      box.checked = !box.checked;
+      box.dispatchEvent(new Event("change"));
+    });
+    body.append(tr);
+  }
+  document.getElementById("empty").hidden = list.length > 0;
+  filteredNote(document.getElementById("filtered"), items.length - list.length);
+  totals(list);
+}
+
+function totals(list) {
+  list = list || shown();
+  const chosen = items.filter(i => picked.has(i.id));
+  const bytes = chosen.reduce((s, i) => s + i.size, 0);
+  const t = document.getElementById("totals");
+  t.replaceChildren(
+    el("span", {}, "Chosen: ", el("b", {textContent: chosen.length + " items, " + size(bytes)})),
+    el("span", {}, "Shown: ", el("b", {textContent: list.length + " of " + items.length})),
+    el("span", {}, "All not yet downloaded: ", el("b", {textContent: size(items.reduce((s, i) => s + i.size, 0))})));
+  if (DATA.free != null)
+    t.append(el("span", {className: bytes > DATA.free ? "over" : ""}, "Free on " + DATA.drive + ": ",
+                el("b", {textContent: size(DATA.free) + (bytes > DATA.free ? " (not enough for the chosen items)" : "")})));
+  document.getElementById("go").disabled = chosen.length === 0;
+  // the box over the ticks: clear when none shown is ticked, a dash when some are, ticked when all are
+  const on = list.filter(i => picked.has(i.id)).length;
+  const box = document.getElementById("allBox");
+  box.checked = list.length > 0 && on === list.length;
+  box.indeterminate = on > 0 && on < list.length;
+  box.disabled = list.length === 0;
+}
+
+function tickShown(on) {
+  for (const i of shown()) on ? picked.add(i.id) : picked.delete(i.id);
+  render();
+}
+
+async function save(start) {
+  for (const b of document.querySelectorAll("button")) b.disabled = true;
+  try {
+    const r = await fetch(location.pathname + "/save", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({assetIds: [...picked], start})});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    document.body.replaceChildren(el("div", {className: "done", textContent:
+      "Saved " + picked.size + " items. " + (window.parent !== window ?
+        (start ? "The download is starting; follow it in the Output tab." :
+                 "Download them with Download chosen on the Home tab.") :
+        (start ? "The download is starting in the JamFabSync window." :
+                 "Run  py jamfabsync.py sync --selected  to download them.") + " You can close this tab.")}));
+  } catch (e) {
+    alert("Could not save: " + e.message + ". Is JamFabSync still running?");
+    for (const b of document.querySelectorAll("button")) b.disabled = false;
+    totals();
+  }
+}
+
+for (const th of document.querySelectorAll("th[data-sort]"))
+  th.addEventListener("click", e => {
+    if (e.target.id === "allBox") return;
+    const k = th.dataset.sort;
+    sortDir = sortKey === k ? -sortDir : (k === "size" || k === "picked" ? -1 : 1);
+    sortKey = k;
+    if ([...document.getElementById("sort").options].some(o => o.value === k)) document.getElementById("sort").value = k;
+    render();
+  });
+document.getElementById("q").addEventListener("input", render);
+document.getElementById("sort").addEventListener("change", e => {
+  sortKey = e.target.value;
+  sortDir = sortKey === "size" ? -1 : 1;
+  render();
+});
+document.getElementById("cat").addEventListener("change", render);
+document.getElementById("allBox").addEventListener("click", e => {
+  const list = shown();
+  tickShown(!list.every(i => picked.has(i.id)));       // all ticked: untick them; otherwise tick them all
+});
+document.getElementById("save").addEventListener("click", () => save(false));
+document.getElementById("go").addEventListener("click", () => save(true));
+document.getElementById("sort").value = sortKey;
+render();
+</script>
+</body>
+</html>

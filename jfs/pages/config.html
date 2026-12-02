@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JamFabSync: settings</title>
+<style>
+/*COMMON_CSS*/
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  body.embedded { background: transparent; }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line);
+           padding: 12px 20px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  body.embedded header { position: static; background: transparent; border: 0; padding: 4px 0 12px; }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; flex: 1 1 auto; }
+  body.embedded h1 { display: none; }
+  .file { color: var(--muted); font-size: 12px; width: 100%; order: 3; }
+  main { padding: 8px 20px 40px; max-width: 900px; }
+  body.embedded main { padding: 0; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 22px 0 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+  .row { display: grid; grid-template-columns: 240px 1fr; gap: 6px 16px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row label { font-weight: 600; padding-top: 6px; }
+  .help { color: var(--muted); font-size: 12px; grid-column: 2; }
+  .meta { color: var(--muted); font-size: 12px; grid-column: 2; }
+  .meta button { padding: 0 6px; font-size: 12px; }
+  .err { color: var(--warn); font-size: 12px; grid-column: 2; }
+  input, select, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  input, select { width: 100%; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  .note { padding: 10px 14px; border-radius: 8px; margin: 12px 0 0; }
+  .note.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); }
+  .note.ok { background: color-mix(in srgb, var(--ok) 14%, transparent); }
+  .toggle { display: flex; gap: 6px; align-items: center; color: var(--muted); }
+  .toggle input { width: auto; }
+  .fmt .mode { display: flex; gap: 18px; margin: 2px 0 6px; }
+  .fmt label { font-weight: normal !important; padding: 0 !important; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  .fmt input[type=checkbox], .fmt input[type=radio] { width: auto; margin: 0; }
+  .fmt h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 10px 0 4px; font-weight: 600; }
+  .fmt .opts { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .fmt .count { color: var(--muted); font-size: 12px; }
+  .fmt.all .groups { opacity: .45; }
+  .fmt .other { margin-top: 10px; }
+  .fmt .other span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  @media (max-width: 640px) { .row { grid-template-columns: 1fr; } .help, .meta, .err { grid-column: 1; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>JamFabSync settings</h1>
+  <label class="toggle"><input type="checkbox" id="adv"> Show advanced settings</label>
+  <button id="save" class="primary">Save</button>
+  <button id="done" hidden>Done</button>
+  <div class="file" id="file"></div>
+</header>
+<main>
+  <div id="notes"></div>
+  <div id="groups"></div>
+</main>
+<script>
+/*COMMON_JS*/
+const DATA = /*DATA*/null;
+const inputs = {};
+if (DATA.embedded) document.body.classList.add("embedded");
+document.getElementById("done").hidden = !!DATA.embedded;
+document.getElementById("file").textContent = "Saved to " + DATA.file;
+
+// Formats to download / leave out: ticks for the formats Fab knows (and any seen in your library), plus a
+// box for codes it does not list. Stored as before: "*" or format codes separated by commas.
+function formatPicker(allowAll) {
+  const types = DATA.formatTypes || [];
+  const known = new Set(types.map(t => t.code));
+  const box = el("div", {className: "fmt"});
+  const checks = {};
+  let all, some;
+  const sync = () => {
+    if (!allowAll) return;
+    box.classList.toggle("all", all.checked);
+    for (const c of Object.values(checks)) c.disabled = all.checked;
+    other.disabled = all.checked;
+  };
+  if (allowAll) {
+    const name = "mode-" + Math.random().toString(36).slice(2);
+    all = el("input", {type: "radio", name});
+    some = el("input", {type: "radio", name});
+    all.addEventListener("change", sync);
+    some.addEventListener("change", sync);
+    box.append(el("div", {className: "mode"},
+      el("label", {}, all, "Every format an item offers"),
+      el("label", {}, some, "Only the ones ticked")));
+  }
+  const groupsBox = el("div", {className: "groups"});
+  const groups = {};
+  for (const t of types) {
+    if (!groups[t.group]) {
+      groups[t.group] = el("div", {className: "opts"});
+      groupsBox.append(el("h4", {textContent: t.group}), groups[t.group]);
+    }
+    const c = el("input", {type: "checkbox", value: t.code});
+    checks[t.code] = c;
+    groups[t.group].append(el("label", {title: t.code}, c, t.name,
+      t.items ? el("span", {className: "count", textContent: "(" + t.items + ")"}) : null));
+  }
+  const other = el("input", {type: "text", placeholder: "e.g. some-new-format, another-one"});
+  box.append(groupsBox, el("div", {className: "other"},
+    el("span", {textContent: "Other format codes (for formats not listed above), separated by commas"}), other));
+  const split = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
+  return {
+    el: box,
+    get value() {
+      if (allowAll && all.checked) return "*";
+      const codes = types.filter(t => checks[t.code].checked).map(t => t.code).concat(split(other.value));
+      return [...new Set(codes)].join(", ");
+    },
+    set value(v) {
+      const list = split(v);
+      if (allowAll) { all.checked = list.includes("*"); some.checked = !all.checked; }
+      for (const [code, c] of Object.entries(checks)) c.checked = list.includes(code);
+      other.value = list.filter(c => c !== "*" && !known.has(c)).join(", ");
+      sync();
+    },
+  };
+}
+
+// How requests identify themselves: JamFabSync (default), the Epic Games Launcher, or custom text.
+function agentPicker() {
+  const name = "ua-" + Math.random().toString(36).slice(2);
+  const own = el("input", {type: "radio", name}), launcher = el("input", {type: "radio", name}), custom = el("input", {type: "radio", name});
+  const text = el("input", {type: "text", placeholder: "e.g. MyTool/2.0"});
+  const sync = () => { text.disabled = !custom.checked; };
+  for (const r of [own, launcher, custom]) r.addEventListener("change", sync);
+  text.addEventListener("input", () => { custom.checked = true; });
+  const box = el("div", {className: "fmt"},
+    el("div", {className: "mode", style: "flex-wrap: wrap"},
+      el("label", {}, own, "JamFabSync"),
+      el("label", {}, launcher, "Epic Games Launcher"),
+      el("label", {}, custom, "Custom:")),
+    text);
+  return {
+    el: box,
+    get value() { return own.checked ? "jamfabsync" : launcher.checked ? "launcher" : (text.value.trim() || "jamfabsync"); },
+    set value(v) {
+      const x = String(v || "").trim(), low = x.toLowerCase();
+      own.checked = !x || low === "jamfabsync";
+      launcher.checked = low === "launcher";
+      custom.checked = !own.checked && !launcher.checked;
+      text.value = custom.checked ? x : "";
+      sync();
+    },
+  };
+}
+
+// Help for settings that have their own controls here (the INI file keeps the wording for typing them in).
+const PAGE_HELP = {
+  "general.formats": "Download every format an item offers, or only the ones you tick. The number after a format is how many of your items offer it.",
+  "general.skip_formats": "Never download these, even when every format is wanted.",
+  "network.user_agent": "How JamFabSync's requests identify themselves to Epic and Fab. Switch to the Epic Games Launcher if they ever start refusing JamFabSync.",
+};
+
+function notes(problems, saved) {
+  const n = document.getElementById("notes");
+  n.replaceChildren();
+  if (saved) n.append(el("div", {className: "note ok", textContent: "Saved to " + saved + "."}));
+  if (problems && problems.length)
+    n.append(el("div", {className: "note warn", textContent: "Still needed: " + problems.join(" ")}));
+}
+
+function build() {
+  const groups = document.getElementById("groups");
+  const showAdv = document.getElementById("adv").checked;
+  groups.replaceChildren();
+  const sections = [["general", "Downloads"], ["network", "Network"], ["endpoints", "Service addresses"]];
+  for (const [sec, title] of sections) {
+    const rows = DATA.settings.filter(s => s.key.startsWith(sec + ".") && (showAdv || !s.advanced));
+    if (!rows.length) continue;
+    const card = el("div", {className: "card"});
+    for (const s of rows) {
+      let input = inputs[s.key];
+      if (!input) {
+        if (s.key === "network.user_agent") {
+          input = agentPicker();
+        } else if (s.key === "general.formats" || s.key === "general.skip_formats") {
+          input = formatPicker(s.key === "general.formats");
+        } else if (s.kind.startsWith("choice:")) {
+          input = el("select", {});
+          for (const c of s.kind.slice(7).split(",")) input.append(el("option", {value: c, textContent: c}));
+        } else {
+          input = el("input", {type: (s.kind === "int" || s.kind === "float") ? "number" : "text"});
+          if (s.kind === "float") input.step = "any";
+          if (s.kind === "path") input.placeholder = "e.g. E:/fab";
+        }
+        input.value = s.value;
+        input.id = "f-" + s.key;
+        inputs[s.key] = input;
+      }
+      const reset = el("button", {type: "button", textContent: "use default"});
+      reset.addEventListener("click", () => { input.value = s.default; });
+      card.append(el("div", {className: "row"},
+        el("label", {htmlFor: input.id, textContent: s.label}), input.el || input,
+        (PAGE_HELP[s.key] || s.help) ? el("div", {className: "help", textContent: PAGE_HELP[s.key] || s.help}) : null,
+        s.default !== "" ? el("div", {className: "meta"}, "Default: " + (s.default === "*" ? "every format" : s.default) + " ", reset) : null,
+        el("div", {className: "err", id: "e-" + s.key})));
+    }
+    groups.append(el("h2", {textContent: title}), card);
+  }
+}
+
+async function post(path, body) {
+  const r = await fetch(location.pathname.replace(/\/$/, "") + path, {
+    method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  return {ok: r.ok, data};
+}
+
+document.getElementById("adv").addEventListener("change", build);
+document.getElementById("save").addEventListener("click", async () => {
+  for (const e of document.querySelectorAll(".err")) e.textContent = "";
+  const values = {};
+  for (const [k, input] of Object.entries(inputs)) values[k] = input.value;
+  try {
+    const {ok, data} = await post("/save", {values});
+    if (!ok) {
+      if (data.errors) {
+        for (const [k, msg] of Object.entries(data.errors)) {
+          if (!document.getElementById("e-" + k)) { document.getElementById("adv").checked = true; build(); }
+          document.getElementById("e-" + k).textContent = msg;
+        }
+        notes(["Fix the settings marked below."]);
+      } else notes([data.error || "Could not save."]);
+      return;
+    }
+    notes(data.problems, data.saved);
+    if (window.parent !== window) window.parent.postMessage({type: "settings-saved"}, location.origin);
+  } catch (e) {
+    notes(["Could not save: " + e.message + ". Is JamFabSync still running?"]);
+  }
+});
+document.getElementById("done").addEventListener("click", async () => {
+  try { await post("/close", {}); } catch (e) {}
+  document.body.replaceChildren(el("p", {style: "padding:40px;text-align:center",
+    textContent: "Settings page closed. You can close this tab."}));
+});
+notes(DATA.problems);
+build();
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JamFabSync: choose what to download</title>
+<style>
+/*COMMON_CSS*/
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: transparent; color: var(--text); }
+  .box { max-width: 520px; margin: 60px auto; padding: 24px 26px; background: var(--panel); border: 1px solid var(--line);
+         border-radius: 10px; text-align: center; }
+  h1 { font-size: 17px; margin: 0 0 8px; }
+  p { color: var(--muted); margin: 0 0 16px; }
+  button { font: inherit; cursor: pointer; border-radius: 6px; padding: 8px 16px; background: var(--accent);
+           color: var(--accent-text); border: 1px solid var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: default; }
+  .err { color: var(--warn); font-size: 13px; margin-top: 12px; min-height: 1em; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1 id="head">Nothing to choose from yet</h1>
+  <p id="lead" hidden></p>
+  <p>A plan looks up what is not downloaded yet and how big each item is, then lists it all here to tick.
+    It uses the "Only some items" options on the Home tab, if you set any.</p>
+  <button id="plan">Plan and choose...</button>
+  <div class="err" id="err"></div>
+</div>
+<script>
+/*COMMON_JS*/
+const DATA = /*DATA*/null;
+if (DATA.afterDownload != null) {           // a download has just used the last checklist
+  document.getElementById("head").textContent = DATA.afterDownload === 0 ? "Download finished" :
+    "Download stopped before the end";
+  const lead = document.getElementById("lead");
+  lead.hidden = false;
+  lead.textContent = DATA.afterDownload === 0 ? "The list from the last plan is out of date now. Plan again to see what is left." :
+    "Some items may not have been downloaded (see the Output tab). Plan again to see what is left.";
+}
+// The window runs the plan, so it follows the same options and shows its progress like the Home button does.
+document.getElementById("plan").addEventListener("click", () => {
+  document.getElementById("err").textContent = "";
+  document.getElementById("plan").disabled = true;
+  window.parent.postMessage({type: "run", action: "plan"}, location.origin);
+});
+window.addEventListener("message", e => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.type === "run-error") {
+    document.getElementById("err").textContent = e.data.text;
+    document.getElementById("plan").disabled = false;
+  }
+});
+</script>
+</body>
+</html>

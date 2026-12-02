@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JamFabSync: your library</title>
+<style>
+/*COMMON_CSS*/
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  header { position: sticky; top: 0; z-index: 2; background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 20px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .bar input[type=search] { flex: 1 1 220px; min-width: 180px; }
+  input, select, button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  button { cursor: pointer; }
+  .totals { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 18px; color: var(--muted); }
+  .totals b { color: var(--text); font-variant-numeric: tabular-nums; }
+  main { padding: 8px 20px 40px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; user-select: none; }
+  th.nosort { cursor: default; }
+  td.thumb { width: 108px; }
+  td.thumb img { width: 96px; height: 54px; object-fit: cover; border-radius: 4px; display: block; background: var(--line); }
+  td.cat { min-width: 170px; }
+  td.title { min-width: 200px; }
+  .title a { color: var(--text); font-weight: 600; text-decoration: none; }
+  .title a:hover { text-decoration: underline; }
+  .sub { color: var(--muted); font-size: 12px; }
+  td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  th.num { text-align: right; }
+  .what div { overflow-wrap: anywhere; }
+  td.what { min-width: 180px; }
+  .what .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  /* not downloaded yet: slightly greyed out */
+  tr.missing td { opacity: .55; }
+  tr.missing:hover td { opacity: .8; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 9px; background: var(--line); color: var(--muted); }
+  .tag.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .tag.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  td.act button { font-size: 12px; padding: 3px 8px; white-space: nowrap; }
+  .empty { padding: 40px; text-align: center; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <input type="search" id="q" placeholder="Search title, seller, category...">
+    <select id="sort" title="Fab gives no purchase dates, but lists each library newest first; 'newest' follows that order">
+      <option value="title">Name</option>
+      <option value="order">Newest in your library first</option>
+      <option value="type">Category</option>
+      <option value="bytes">Biggest first</option>
+      <option value="when">Downloaded most recently</option>
+    </select>
+    <select id="cat" title="Fab's types and categories; picking one includes everything under it"><option value="">All types and categories</option></select>
+    <select id="status">
+      <option value="">Downloaded and not</option>
+      <option value="yes">Downloaded</option>
+      <option value="no">Not downloaded yet</option>
+    </select>
+    <select id="acct" hidden><option value="">All accounts</option></select>
+  </div>
+  <div class="totals" id="totals"></div>
+</header>
+<main>
+  <table id="table">
+    <thead><tr>
+      <th class="nosort"></th>
+      <th data-sort="title">Item</th>
+      <th data-sort="type">Category</th>
+      <th class="nosort">On disk</th>
+      <th class="num" data-sort="bytes">Size</th>
+      <th data-sort="when">Downloaded</th>
+      <th class="nosort"></th>
+    </tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="empty" id="empty" hidden></div>
+  <div class="filtered" id="filtered" hidden></div>
+</main>
+<script>
+/*COMMON_JS*/
+const DATA = /*DATA*/null;
+const items = DATA.items;
+let sortKey = "title", sortDir = 1;
+
+categoryOptions(items, document.getElementById("cat"));
+for (const i of items) { i.type = i.path.join(" / "); i.done = i.downloads.length > 0; }
+if (DATA.accounts > 1) {
+  const acct = document.getElementById("acct");
+  acct.hidden = false;
+  for (const a of [...new Set(items.map(i => i.account).filter(Boolean))].sort())
+    acct.append(el("option", {value: a, textContent: a}));
+}
+
+function shown() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  const c = document.getElementById("cat").value;
+  const st = document.getElementById("status").value;
+  const a = document.getElementById("acct").value;
+  return items.filter(i =>
+    (!c || i.key.startsWith(c)) && (!a || i.account === a) &&
+    (!st || (st === "yes") === i.done) &&
+    (!q || [i.title, i.seller, ...i.path].join(" ").toLowerCase().includes(q)));
+}
+
+async function openFolder(i) {
+  try {
+    const r = await fetch(location.pathname.replace(/\/$/, "") + "/open", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: i.id})});
+    if (!r.ok) throw new Error((await r.json()).error || "HTTP " + r.status);
+  } catch (e) { alert("Could not open the folder: " + e.message); }
+}
+
+function render() {
+  markSorted(sortKey, sortDir);
+  const list = shown().sort((a, b) => {
+    if ((sortKey === "bytes" || sortKey === "when") && a.done !== b.done) return a.done ? -1 : 1;  // not downloaded last
+    const x = a[sortKey], y = b[sortKey];
+    return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sortDir;
+  });
+  const body = document.getElementById("rows");
+  body.replaceChildren();
+  for (const i of list) {
+    const img = i.thumb ? el("img", {src: i.thumb, loading: "lazy", alt: ""}) : el("img", {alt: ""});
+    const title = i.url ? el("a", {href: i.url, target: "_blank", rel: "noopener", textContent: i.title})
+                        : document.createTextNode(i.title);
+    const what = el("td", {className: "what"});
+    if (i.incomplete)
+      what.append(el("div", {}, el("span", {className: "tag warn", textContent: "Incomplete",
+        title: "Started and not finished; see the Home tab to retry or delete it"})));
+    if (i.done) {
+      for (const d of i.downloads)
+        what.append(el("div", {}, d.what + " ", el("span", {className: "n", textContent: size(d.bytes)})));
+    } else {
+      if (!i.incomplete) what.append(el("span", {className: "tag", textContent: "Not downloaded"}));
+      if (i.versions.length)
+        what.append(el("div", {className: "sub", textContent: "Unreal Engine " +
+          (i.versions.length > 1 ? i.versions[0] + " to " + i.versions[i.versions.length - 1] : i.versions[0])}));
+    }
+    const act = el("td", {className: "act"});
+    if (i.folder) {
+      const b = el("button", {textContent: "Open folder", title: i.folder});
+      b.addEventListener("click", () => openFolder(i));
+      act.append(b);
+    }
+    body.append(el("tr", {className: i.done ? "" : "missing"},
+      el("td", {className: "thumb"}, img),
+      el("td", {className: "title"}, title,
+         el("div", {className: "sub", textContent: [i.seller, i.account ? "account: " + i.account : ""].filter(Boolean).join(" · ")})),
+      el("td", {className: "cat"}, el("div", {textContent: i.path[0]}),
+         el("div", {className: "sub", textContent: i.path.slice(1).join(" › ")})),
+      what,
+      el("td", {className: "num", textContent: i.done ? size(i.bytes) : ""}),
+      el("td", {className: "sub", textContent: (i.when || "").slice(0, 10)}),
+      act));
+  }
+  const empty = document.getElementById("empty");
+  empty.hidden = list.length > 0;
+  empty.textContent = items.length ? "Nothing matches." :
+    "Your library has not been read yet. On the Home tab, press List the library (or Plan and choose).";
+  document.getElementById("table").hidden = !items.length;
+  filteredNote(document.getElementById("filtered"), items.length ? items.length - list.length : 0);
+
+  const done = items.filter(i => i.done);
+  const t = document.getElementById("totals");
+  t.replaceChildren(
+    el("span", {}, "Downloaded: ", el("b", {textContent: done.length + " of " + items.length + " items"})),
+    el("span", {}, "On disk: ", el("b", {textContent: size(done.reduce((s, i) => s + i.bytes, 0))})),
+    el("span", {}, "Shown: ", el("b", {textContent: String(list.length)})));
+  const inc = items.filter(i => i.incomplete).length;
+  if (inc) t.append(el("span", {}, "Incomplete: ", el("b", {textContent: String(inc)})));
+  if (DATA.free != null) t.append(el("span", {}, "Free on " + DATA.outputDir + ": ", el("b", {textContent: size(DATA.free)})));
+}
+
+for (const th of document.querySelectorAll("th[data-sort]"))
+  th.addEventListener("click", () => {
+    const k = th.dataset.sort;
+    sortDir = sortKey === k ? -sortDir : (k === "bytes" || k === "when" ? -1 : 1);
+    sortKey = k;
+    if ([...document.getElementById("sort").options].some(o => o.value === k)) document.getElementById("sort").value = k;
+    render();
+  });
+document.getElementById("sort").addEventListener("change", e => {
+  sortKey = e.target.value;
+  sortDir = sortKey === "bytes" || sortKey === "when" ? -1 : 1;
+  render();
+});
+for (const id of ["q", "cat", "status", "acct"])
+  document.getElementById(id).addEventListener(id === "q" ? "input" : "change", render);
+document.getElementById("sort").value = sortKey;
+render();
+</script>
+</body>
+</html>

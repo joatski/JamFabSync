@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JamFabSync</title>
+<style>
+/*COMMON_CSS*/
+  html, body { height: 100%; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text);
+         display: flex; flex-direction: column; }
+  header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 10px 20px 0; }
+  .top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  .status { flex: 1 1 auto; color: var(--muted); display: flex; align-items: center; gap: 8px; min-width: 200px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.run { background: var(--accent); animation: pulse 1.2s infinite; }
+  .dot.bad { background: var(--warn); }
+  .dot.good { background: var(--ok); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .prog { margin: 10px 0 2px; }
+  .pline { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .pline b { font-weight: 600; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 5px 0 4px; position: relative; }
+  .bar > div { height: 100%; background: var(--accent); border-radius: 4px; transition: width .4s; }
+  .bar.done > div { background: var(--ok); }
+  .bar.bad > div { background: var(--warn); }
+  .bar.busy > div { width: 30% !important; position: absolute; animation: slide 1.4s ease-in-out infinite; }
+  @keyframes slide { from { left: -30%; } to { left: 100%; } }
+  .pitems { display: grid; gap: 3px; margin-top: 4px; }
+  /* fixed columns, so every row's bar sits in the same place whatever the text beside it */
+  .pitem { display: grid; grid-template-columns: minmax(0, 1fr) 200px 150px; gap: 12px; align-items: center; font-size: 12px; }
+  .pitem .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pitem .bar { height: 5px; margin: 0; }
+  .pitem .n { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right;
+             overflow: hidden; text-overflow: ellipsis; }
+  nav { display: flex; gap: 2px; margin-top: 10px; }
+  nav button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 8px 14px; color: var(--muted); }
+  nav button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  nav .count { font-size: 11px; background: var(--line); border-radius: 9px; padding: 1px 6px; margin-left: 4px; }
+  main { flex: 1 1 auto; overflow: auto; }
+  section { display: none; padding: 18px 20px 40px; }
+  section.on { display: block; }
+  section.fill.on { display: flex; flex-direction: column; height: 100%; padding: 0; }
+  iframe { border: 0; width: 100%; flex: 1 1 auto; background: transparent; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; max-width: 1200px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+  .card h2 { font-size: 15px; margin: 0 0 10px; }
+  .card p { margin: 6px 0; }
+  .muted { color: var(--muted); }
+  .small { font-size: 12px; }
+  .big { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .stats { display: flex; gap: 26px; flex-wrap: wrap; margin: 4px 0 8px; }
+  input, select, button, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+  button { cursor: pointer; }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button.danger { color: var(--warn); }
+  button:disabled { opacity: .5; cursor: default; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+  .acct { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .acct:last-of-type { border-bottom: 0; }
+  .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .opts label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+  .opts label.check { flex-direction: row; align-items: center; gap: 6px; grid-column: span 2; }
+  .opts input[type=checkbox] { width: auto; }
+  .banner { background: color-mix(in srgb, var(--warn) 14%, transparent); border-radius: 8px; padding: 10px 14px; margin: 0 0 16px;
+            display: flex; gap: 12px; align-items: center; flex-wrap: wrap; max-width: 1200px; }
+  .err { color: var(--warn); font-size: 12px; min-height: 1em; }
+  pre { margin: 0; padding: 14px 20px; font: 12px/1.5 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word;
+        background: var(--code); flex: 1 1 auto; overflow: auto; }
+  .outbar { display: flex; gap: 10px; align-items: center; padding: 8px 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  ol { padding-left: 20px; margin: 6px 0; }
+  .incomplete { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 4px 0 6px; padding: 8px 12px;
+                border-radius: 8px; background: color-mix(in srgb, var(--warn) 12%, transparent); }
+  .incomplete button { padding: 3px 10px; }
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text);
+           max-width: 560px; width: calc(100% - 40px); padding: 18px 20px; }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog h2 { font-size: 16px; margin: 0 0 8px; }
+  dialog ul { max-height: 220px; overflow: auto; padding-left: 20px; margin: 8px 0; }
+  ol li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <h1>JamFabSync</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="status">Starting...</span></div>
+    <button id="stop" class="danger" hidden>Stop</button>
+    <button id="quit">Quit</button>
+  </div>
+  <div class="prog" id="prog" hidden>
+    <div class="pline"><b id="pPhase"></b><span class="muted small" id="pCount"></span></div>
+    <div class="bar" id="pBar"><div></div></div>
+    <div class="muted small" id="pStats"></div>
+    <div class="pitems" id="pItems"></div>
+  </div>
+  <nav>
+    <button data-tab="home" class="on">Home</button>
+    <button data-tab="library">Library</button>
+    <button data-tab="choose">Choose<span class="count" id="ccount" hidden></span></button>
+    <button data-tab="output">Output</button>
+    <button data-tab="settings">Settings</button>
+  </nav>
+</header>
+<main>
+  <section id="home" class="on">
+    <div class="banner" id="setup" hidden>
+      <span id="setupText"></span>
+      <button class="primary" data-go="settings">Open settings</button>
+    </div>
+    <div class="grid">
+      <div class="card">
+        <h2>Your library</h2>
+        <div class="stats">
+          <div><div class="big" id="sItems">-</div><div class="muted small" id="sItemsLabel">library items downloaded</div></div>
+          <div><div class="big" id="sDownloads">-</div><div class="muted small">downloads on disk</div></div>
+          <div><div class="big" id="sBytes">-</div><div class="muted small">on disk</div></div>
+          <div><div class="big" id="sFree">-</div><div class="muted small">free</div></div>
+        </div>
+        <p class="muted small" id="sDir"></p>
+        <div class="incomplete" id="inc" hidden>
+          <span id="incText"></span>
+          <button id="incOpen">Retry or delete...</button>
+        </div>
+        <div class="actions">
+          <button class="primary" data-run="plan" title="Look up what is not downloaded yet and how big it is, then pick in the Choose tab">Plan and choose...</button>
+          <button data-run="sync-selected" id="bChosen" title="Download only the items ticked in the Choose tab">Download chosen</button>
+          <button data-run="sync" title="Download everything not downloaded yet">Download everything</button>
+        </div>
+        <div class="actions">
+          <button data-run="refresh" title="Fill in account and license details in fab.json files; downloads nothing">Update fab.json files</button>
+          <button data-run="status" title="List every download on disk in the Output tab">List what's on disk</button>
+          <button data-run="list" title="List the library and which version would be taken; no size lookups">List the library</button>
+        </div>
+        <details>
+          <summary class="muted small">Only some items...</summary>
+          <div class="opts">
+            <label>Type or sub-category<input id="oCategory" placeholder="e.g. Audio, Environments, Trees"></label>
+            <label>Title contains<input id="oOnly" placeholder="e.g. Dungeon"></label>
+            <label>Account<select id="oAccount"><option value="">All accounts</option></select></label>
+            <label class="check"><input type="checkbox" id="oCached"> Reuse the library listing from last time (quicker)</label>
+          </div>
+          <p class="muted small">These apply to Plan, Download everything, Update and List.</p>
+        </details>
+        <div class="err" id="runErr"></div>
+      </div>
+
+      <div class="card">
+        <h2>Accounts</h2>
+        <div id="accounts"><p class="muted">Loading...</p></div>
+        <h2 style="margin-top:18px">Add an account</h2>
+        <ol class="small">
+          <li><button id="openLogin">Open the Epic sign-in page</button> and sign in there.
+            To add a different account, sign out of Epic in that browser first, or use a private window.</li>
+          <li>The page then shows a short block of text with an <b>authorizationCode</b>. Copy it (or all of it) here:</li>
+        </ol>
+        <textarea id="code" placeholder='{"redirectUrl":"...","authorizationCode":"..."}'></textarea>
+        <div class="actions"><button class="primary" id="signIn">Sign in</button></div>
+        <div class="err" id="loginErr"></div>
+        <p class="muted small">Your password is only typed on Epic's own page. Sign-ins are kept in Windows Credential Manager.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="library" class="fill">
+    <iframe id="libraryFrame" title="Your library"></iframe>
+  </section>
+
+  <section id="choose" class="fill">
+    <iframe id="chooseFrame" title="Choose what to download"></iframe>
+  </section>
+
+  <section id="output" class="fill">
+    <div class="outbar">
+      <span class="muted small" id="outInfo">Everything JamFabSync does is shown here.</span>
+      <span style="flex:1"></span>
+      <label class="small muted"><input type="checkbox" id="follow" checked> Follow</label>
+      <button id="clear">Clear</button>
+    </div>
+    <pre id="log"></pre>
+  </section>
+
+  <section id="settings" class="fill">
+    <iframe id="settingsFrame" title="Settings" style="padding: 18px 20px"></iframe>
+  </section>
+</main>
+<dialog id="incDialog">
+  <h2>Incomplete downloads</h2>
+  <p>These were started and not finished, so part of them is on disk:</p>
+  <ul id="incList"></ul>
+  <p class="muted small"><b>Retry</b> downloads just these items now, carrying on where they stopped.
+    <b>Delete</b> removes the partial data (<span id="incBytes"></span>); they are downloaded from the start next time.</p>
+  <div class="actions">
+    <button class="primary" id="incRetry">Retry them</button>
+    <button class="danger" id="incDelete">Delete the partial downloads</button>
+    <button id="incCancel">Cancel</button>
+  </div>
+  <div class="err" id="incErr"></div>
+</dialog>
+<script>
+/*COMMON_JS*/
+const DATA = /*DATA*/null;
+const base = location.pathname.replace(/\/$/, "");
+let state = {}, since = 0, lastChecklist = null, loaded = false, libraryStale = false, lastEnded = null;
+
+const $ = id => document.getElementById(id);
+async function post(path, body) {
+  const r = await fetch(base + path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+
+function show(tab) {
+  for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);
+  for (const s of document.querySelectorAll("main section")) s.classList.toggle("on", s.id === tab);
+  if (tab === "settings" && !$("settingsFrame").src) $("settingsFrame").src = base + "/config";
+  if (tab === "choose" && !$("chooseFrame").src) $("chooseFrame").src = base + "/choose";
+  if (tab === "library" && (libraryStale || !$("libraryFrame").src)) {
+    libraryStale = false;
+    $("libraryFrame").src = base + "/library?t=" + Date.now();
+  }
+  if (tab === "output") scrollLog();
+}
+for (const b of document.querySelectorAll("nav button")) b.addEventListener("click", () => show(b.dataset.tab));
+for (const b of document.querySelectorAll("[data-go]")) b.addEventListener("click", () => show(b.dataset.go));
+
+function options() {
+  return {category: $("oCategory").value, only: $("oOnly").value, account: $("oAccount").value, cached: $("oCached").checked};
+}
+// Start one of the window's actions with the "Only some items" options; on success show the Output tab.
+async function runAction(action) {
+  await post("/api/run", Object.assign({action}, options()));
+  show("output");
+  refresh();
+}
+for (const b of document.querySelectorAll("[data-run]")) b.addEventListener("click", async () => {
+  $("runErr").textContent = "";
+  try { await runAction(b.dataset.run); } catch (e) { $("runErr").textContent = e.message; }
+});
+
+$("openLogin").addEventListener("click", () => { if (state.loginUrl) window.open(state.loginUrl, "_blank", "noopener"); });
+$("signIn").addEventListener("click", async () => {
+  $("loginErr").textContent = "";
+  try {
+    await post("/api/login", {code: $("code").value});
+    $("code").value = "";
+    show("output");
+  } catch (e) { $("loginErr").textContent = e.message; }
+});
+$("incOpen").addEventListener("click", () => {
+  const inc = state.incomplete || [];
+  $("incList").replaceChildren(...inc.map(e => el("li", {}, e.title + " ",
+    el("span", {className: "muted small", textContent: e.bytes ? "(" + size(e.bytes) + ")" : ""}))));
+  $("incBytes").textContent = size(inc.reduce((s, e) => s + e.bytes, 0));
+  $("incErr").textContent = "";
+  $("incDialog").showModal();
+});
+$("incCancel").addEventListener("click", () => $("incDialog").close());
+$("incRetry").addEventListener("click", async () => {
+  try {
+    await post("/api/run", {action: "retry-incomplete"});
+    $("incDialog").close();
+    show("output");
+    refresh();
+  } catch (e) { $("incErr").textContent = e.message; }
+});
+$("incDelete").addEventListener("click", async () => {
+  try {
+    await post("/api/incomplete/delete");
+    $("incDialog").close();
+    refresh();
+  } catch (e) { $("incErr").textContent = e.message; }
+});
+$("stop").addEventListener("click", () => post("/api/stop").catch(() => {}));
+$("quit").addEventListener("click", async () => {
+  if (state.job && state.job.running && !confirm("\"" + state.job.title + "\" is still running. Stop it and quit?")) return;
+  try { await post("/api/quit"); } catch (e) {}
+  document.body.replaceChildren(el("p", {style: "padding:60px;text-align:center;font-size:16px",
+    textContent: "JamFabSync has closed. You can close this tab; run it again to come back."}));
+  clearInterval(timer);
+});
+$("clear").addEventListener("click", () => { $("log").textContent = ""; });
+window.addEventListener("message", async e => {
+  if (e.origin !== location.origin || !e.data) return;
+  if (e.data.type === "settings-saved") refresh();
+  if (e.data.type === "run" && e.data.action === "plan") {       // the empty Choose tab's button
+    try { await runAction("plan"); }
+    catch (err) { e.source.postMessage({type: "run-error", text: err.message}, location.origin); }
+  }
+});
+
+function scrollLog() { if ($("follow").checked) { const p = $("log"); p.scrollTop = p.scrollHeight; } }
+
+let lastT = null, lastBytes = 0, speed = 0;
+function clock(sec) {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor(sec / 60) % 60, x = sec % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
+}
+function bar(node, frac, cls) {
+  node.className = "bar " + (cls || "");
+  node.firstElementChild.style.width = (frac == null ? 0 : Math.min(100, frac * 100)) + "%";
+}
+function renderProgress(s) {
+  const job = s.job, p = s.progress;
+  $("prog").hidden = !(job && p && p.phase);
+  if ($("prog").hidden) return;
+  const running = job.running, c = p.counts || {};
+  $("pPhase").textContent = p.phase + (running ? "" : job.code === 0 ? ": finished" : ": stopped");
+  $("pCount").textContent = p.total > 1 || p.unit ? p.done + " of " + p.total + (p.unit ? " " + p.unit : "") : "";
+  const frac = p.total ? p.done / p.total : null;
+  bar($("pBar"), running ? frac : (job.code === 0 ? 1 : frac), running ? (frac == null ? "busy" : "") : (job.code === 0 ? "done" : "bad"));
+
+  if (running && lastT !== null && job.now > lastT) {
+    const now = (job.transferred - lastBytes) / (job.now - lastT);
+    speed = speed ? speed * 0.6 + now * 0.4 : now;
+  }
+  if (!running) speed = 0;
+  lastT = job.now; lastBytes = job.transferred;
+  const bits = [];
+  if (c.worked != null) bits.push(c.worked + " items worked on");
+  if (c.failed) bits.push(c.failed + " failed");
+  if (c.written) bits.push(size(c.written) + " written");
+  if (job.transferred) bits.push(size(job.transferred) + " transferred");
+  if (running && speed > 1024) bits.push(size(speed) + "/s");
+  if (c.items != null) bits.push(c.items + " items to download, " + size(c.toDownload));
+  bits.push(clock((job.ended || job.now) - job.started) + (running ? " so far" : " in all"));
+  $("pStats").textContent = bits.join(" · ");
+
+  const list = $("pItems");
+  list.replaceChildren();
+  for (const [num, it] of Object.entries(running ? p.items || {} : {}).sort((a, b) => a[0] - b[0])) {
+    const b = el("div", {className: "bar"}, el("div"));
+    bar(b, it.total ? it.done / it.total : null, it.total ? "" : "busy");
+    const n = it.total ? (it.unit === "bytes" ? size(it.done) + " of " + size(it.total) : it.done + " of " + it.total + " " + it.unit) : (it.step || "");
+    list.append(el("div", {className: "pitem"},
+      el("span", {className: "t", textContent: "[" + num + "] " + (it.title || "") + (it.step && it.total ? " — " + it.step : ""), title: it.title || ""}),
+      b, el("span", {className: "n", textContent: n})));
+  }
+}
+
+function render() {
+  const s = state;
+  renderProgress(s);
+  const job = s.job;
+  const running = job && job.running;
+  $("dot").className = "dot " + (running ? "run" : job ? (job.code === 0 ? "good" : "bad") : "");
+  $("status").textContent = running ? job.title + "..." :
+    job ? job.title + (job.code === 0 ? ": finished" : ": stopped with problems (see Output)") : "Ready";
+  $("stop").hidden = !running;
+  for (const b of document.querySelectorAll("[data-run], #signIn")) b.disabled = !!running;
+
+  $("setup").hidden = !(s.problems && s.problems.length);
+  $("setupText").textContent = (s.problems || []).join(" ");
+
+  $("sDownloads").textContent = s.downloads != null ? s.downloads : "-";
+  $("sItems").textContent = s.known ? s.itemsDownloaded + " of " + s.known : "-";
+  $("sItemsLabel").textContent = s.known ? "library items downloaded" : "library items (run a plan or list to count them)";
+  $("sBytes").textContent = s.bytes != null ? size(s.bytes) : "-";
+  $("sFree").textContent = s.free != null ? size(s.free) : "-";
+  $("sDir").textContent = s.outputDir ? "Download folder: " + s.outputDir : "No download folder set yet.";
+  const inc = s.incomplete || [];
+  $("inc").hidden = !inc.length;
+  $("incText").textContent = inc.length + " incomplete download" + (inc.length > 1 ? "s" : "") +
+    " (" + size(inc.reduce((t, e) => t + e.bytes, 0)) + " of partial data)";
+  $("incOpen").disabled = !!running;
+  $("bChosen").textContent = "Download chosen" + (s.selected ? " (" + s.selected + ")" : "");
+  $("bChosen").disabled = !!running || !s.selected;
+
+  const acc = $("accounts");
+  acc.replaceChildren();
+  const sel = $("oAccount"), keep = sel.value;
+  sel.replaceChildren(el("option", {value: "", textContent: "All accounts"}));
+  for (const a of s.accounts || []) {
+    const out = el("button", {textContent: "Sign out", className: "danger", disabled: !!running});
+    out.addEventListener("click", async () => {
+      if (!confirm("Sign " + a.name + " out? This revokes the sign-in at Epic and removes it from this computer.")) return;
+      try { await post("/api/logout", {account: a.id}); show("output"); } catch (e) { alert(e.message); }
+    });
+    acc.append(el("div", {className: "acct"}, el("span", {textContent: a.name}), out));
+    sel.append(el("option", {value: a.id, textContent: a.name}));
+  }
+  sel.value = keep;
+  if (!(s.accounts || []).length) acc.append(el("p", {className: "muted", textContent: "No account signed in yet."}));
+
+  const chk = s.checklist;
+  $("ccount").hidden = !chk;
+  if (chk) $("ccount").textContent = chk.count;
+  if (chk && chk.made !== lastChecklist) {
+    lastChecklist = chk.made;
+    $("chooseFrame").src = base + "/choose?t=" + chk.made;
+    if (loaded) show("choose");          // a plan just finished: go and pick
+  }
+  if (!loaded && s.settingsFound === false) show("settings");     // nothing set up yet: start there
+  // after a job, what is on disk may have changed: load the Library tab again when it is next shown
+  if (job && job.ended && job.ended !== lastEnded) {
+    if (lastEnded !== null || loaded) libraryStale = true;
+    // a finished download makes the checklist out of date: show what the Choose tab now has to say
+    if (loaded && $("chooseFrame").src && !s.checklist) $("chooseFrame").src = base + "/choose?t=" + Date.now();
+    lastEnded = job.ended;
+    if (libraryStale && $("library").classList.contains("on")) show("library");
+  }
+  loaded = true;
+}
+
+async function refresh() {
+  try {
+    state = await (await fetch(base + "/api/state")).json();
+    render();
+  } catch (e) {
+    $("status").textContent = "Lost contact with JamFabSync. Is its window still open?";
+    $("dot").className = "dot bad";
+  }
+}
+async function pull() {
+  try {
+    const r = await (await fetch(base + "/api/output?since=" + since)).json();
+    if (r.text) { $("log").append(r.text); scrollLog(); }
+    since = r.next;
+  } catch (e) {}
+}
+const timer = setInterval(() => { refresh(); pull(); }, 1000);
+refresh(); pull();
+</script>
+</body>
+</html>
