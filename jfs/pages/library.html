@@ -182,11 +182,35 @@ async function openInstall(i) {
   }
 }
 $("recent").addEventListener("change", () => { if ($("recent").value) { $("proj").value = $("recent").value; check(); } });
+
+// Keep the projects menu in step with the path box: select the matching recent project, or show the one that
+// was picked or typed as "Other project". project: what the check found (name, engine, path), when known.
+function syncPicker(project) {
+  const sel = $("recent");
+  const norm = x => (x || "").replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  const want = norm(project ? project.path : $("proj").value);
+  let other = sel.querySelector("option.other");
+  const match = [...sel.options].find(o => o.value && !o.classList.contains("other") && norm(o.value) === want);
+  if (match || !want) {
+    if (other) other.remove();
+    sel.value = match ? match.value : "";
+    return;
+  }
+  if (!other) {
+    other = el("option", {className: "other"});
+    sel.insertBefore(other, sel.options[1] || null);
+  }
+  other.value = project ? project.path : $("proj").value;
+  other.textContent = project ? "Other project: " + project.name + "  (Unreal Engine " + (project.engine || "?") + ")  " + project.path
+                              : "Other project: " + $("proj").value;
+  sel.value = other.value;
+}
 $("browse").addEventListener("click", async () => {
-  try { const r = await call("/browse", {}); if (r.path) { $("proj").value = r.path; check(); } }
+  try { const r = await call("/browse", {}); if (r.path) { $("proj").value = r.path; syncPicker(); check(); } }
   catch (e) { $("dlgErr").textContent = e.message; }
 });
 $("check").addEventListener("click", () => check());
+$("proj").addEventListener("change", () => syncPicker());
 $("proj").addEventListener("keydown", e => { if (e.key === "Enter") check(); });
 $("cancel").addEventListener("click", () => $("dlg").close());
 
@@ -205,6 +229,7 @@ async function check() {
   try { r = await call("/install/check", {id: target.id, project: $("proj").value}); }
   catch (e) { $("report").replaceChildren(); $("dlgErr").textContent = e.message; return; }
   const p = r.project;
+  syncPicker(p);
   const box = el("div");
   box.append(el("p", {className: "sub", textContent: "Project " + p.name + " (Unreal Engine " + (p.engine || "?") + ")  " +
     p.folder + "   \u2190   pack for Unreal Engine " + r.packEngine + (r.where ? ", into " + r.where : "")}));
