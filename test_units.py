@@ -244,6 +244,25 @@ class Library(unittest.TestCase):
         items = extra_items(dict(DEFAULTS, extra_listings=["https://www.fab.com/listings/" + uid]), None, work, set())
         self.assertEqual([(i["assetId"], i["title"]) for i in items], [(uid, uid)])
 
+    def test_estimated_size_from_earlier_lookups(self):
+        from jfs.webui import estimated_size
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work, True)
+        uid = "12345678-1234-1234-1234-1234567890ab"
+        item = {"assetId": "aaaa", "customAttributes": [{"ListingIdentifier": uid}],
+                "projectVersions": [{"artifactId": "art58", "engineVersions": ["UE_5.8"], "buildVersions": [{}]}]}
+        cfg = dict(DEFAULTS, formats=["*"], skip_formats=["uefn"])
+        self.assertIsNone(estimated_size(cfg, work, item), "nothing looked up yet")
+        os.makedirs(os.path.join(work, "sizes"))
+        with open(os.path.join(work, "sizes", "aaaa_art58.json"), "w") as f:
+            json.dump({"bytes": 1000, "files": 3}, f)
+        self.assertEqual(estimated_size(cfg, work, item), {"bytes": 1000, "complete": False}, "formats not known yet")
+        os.makedirs(os.path.join(work, "formats"))
+        with open(os.path.join(work, "formats", uid + ".json"), "w") as f:
+            json.dump({"formats": [{"assetFormatType": {"code": "fbx"}, "files": [{"uid": "f1", "fileSize": 500}]},
+                                   {"assetFormatType": {"code": "uefn"}, "files": [{"uid": "f2", "fileSize": 9}]}]}, f)
+        self.assertEqual(estimated_size(cfg, work, item), {"bytes": 1500, "complete": True}, "uefn is skipped")
+
     def test_errors_in_words(self):
         self.assertEqual(describe(ItemError("no link")), "no link")
         self.assertEqual(describe(ValueError("bad")), "ValueError: bad")

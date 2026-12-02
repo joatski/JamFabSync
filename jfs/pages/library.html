@@ -26,6 +26,7 @@
   .title a { color: var(--text); font-weight: 600; text-decoration: none; }
   .title a:hover { text-decoration: underline; }
   .sub { color: var(--muted); font-size: 12px; }
+  td.num.est { color: var(--muted); font-style: italic; }
   td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   th.num { text-align: right; }
   .what div { overflow-wrap: anywhere; }
@@ -126,7 +127,11 @@ const items = DATA.items;
 let sortKey = "title", sortDir = 1;
 
 categoryOptions(items, document.getElementById("cat"));
-for (const i of items) { i.type = i.path.join(" / "); i.done = i.downloads.length > 0; }
+for (const i of items) {
+  i.type = i.path.join(" / ");
+  i.done = i.downloads.length > 0;
+  i.size = i.done ? i.bytes : (i.estimate ? i.estimate.bytes : -1);    // for sorting by size
+}
 if (DATA.accounts > 1) {
   const acct = document.getElementById("acct");
   acct.hidden = false;
@@ -252,7 +257,8 @@ async function openFolder(i) {
 function render() {
   markSorted(sortKey, sortDir);
   const list = shown().sort((a, b) => {
-    if ((sortKey === "bytes" || sortKey === "when") && a.done !== b.done) return a.done ? -1 : 1;  // not downloaded last
+    if (sortKey === "when" && a.done !== b.done) return a.done ? -1 : 1;    // not downloaded last
+    if (sortKey === "bytes") return (a.size - b.size) * sortDir;          // estimates for the not downloaded
     const x = a[sortKey], y = b[sortKey];
     return (typeof x === "number" ? x - y : String(x).localeCompare(String(y))) * sortDir;
   });
@@ -304,7 +310,10 @@ function render() {
       el("td", {className: "cat"}, el("div", {textContent: i.path[0]}),
          el("div", {className: "sub", textContent: i.path.slice(1).join(" › ")})),
       what,
-      el("td", {className: "num", textContent: i.done ? size(i.bytes) : ""}),
+      i.done ? el("td", {className: "num", textContent: size(i.bytes)}) :
+      el("td", {className: "num est", textContent: i.estimate ? "~" + size(i.estimate.bytes) + (i.estimate.complete ? "" : "+") : "",
+        title: !i.estimate ? "Not known yet: a plan looks sizes up" : "Estimated download size" +
+          (i.estimate.complete ? "" : "; part of it is not known yet, so it may be more")}),
       el("td", {className: "sub", textContent: (i.when || "").slice(0, 10)}),
       act));
   }

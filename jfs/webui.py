@@ -13,7 +13,8 @@ from .net import Net
 from .settings import check_config, load_config, load_settings, save_settings_from_page, settings_page_data, user_settings_path
 from .accounts import account_label, list_accounts, login_with_pasted
 from .install import check_install, install, installed_in, recent_projects
-from .fab import LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir
+from .download import size_cache
+from .fab import choose_version, format_files, format_wanted, listing_uid, LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir
 
 
 HTML = "text/html; charset=utf-8"
@@ -140,6 +141,30 @@ def library_items(cfg, accounts=None):
     return items
 
 
+def estimated_size(cfg, state_dir, item):
+    """{"bytes", "complete"} for what downloading an item would take, from sizes looked up before (by a plan);
+    complete is False when part of it is not known. None when nothing is known. Makes no requests."""
+    total, known, unknown = 0, False, False
+    pv, _, _ = choose_version(item, parse_version(cfg["target_engine_version"]), cfg["when_only_newer"])
+    if pv and format_wanted(cfg, "unreal-engine"):
+        got = read_json(size_cache(state_dir, item, pv), None)
+        if got and got.get("bytes") is not None:
+            total, known = total + got["bytes"], True
+        else:
+            unknown = True
+    uid = listing_uid(item)
+    saved = read_json(os.path.join(state_dir, "formats", "%s.json" % uid), None) if uid else None
+    if saved:
+        for _, _, f in format_files(cfg, saved.get("formats") or []):
+            if f.get("fileSize"):
+                total, known = total + f["fileSize"], True
+            else:
+                unknown = True
+    elif uid and ("*" in cfg["formats"] or any(c != "unreal-engine" for c in cfg["formats"])):
+        unknown = True
+    return {"bytes": total, "complete": not unknown} if known else None
+
+
 def library_data(cfg, incomplete=()):
     """Everything in the signed-in accounts' libraries (as last read from Fab), with what of it is on disk,
     for the Library tab. Reads only saved data; makes no requests. incomplete: ids of unfinished downloads."""
@@ -173,6 +198,7 @@ def library_data(cfg, incomplete=()):
             "thumb": thumbnail(it), "path": it.get("_catpath") or ["Other"], "seller": it.get("seller") or "",
             "account": it["_account"] if len(accounts) > 1 else None,
             "downloads": downloads, "bytes": sum(d["bytes"] for d in downloads),
+            "estimate": None if downloads else estimated_size(cfg, state_dir, it),
             "when": max((d["when"] or "" for d in downloads), default=""),
             "versions": [v.replace("UE_", "") for v in versions],
             "incomplete": it["assetId"] in incomplete,
