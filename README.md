@@ -319,3 +319,7 @@ It doesn't sign in to Epic for real or open pages in a browser. It ends with `OK
 ## License
 
 MIT No Attribution (MIT-0): use, copy, change and share it freely, with no need to keep the copyright notice. See [LICENSE](LICENSE).
+
+## Known issues and to-dos
+
+- **Tags and changelogs can't be fetched for packs marked mature.** Fab hides the store page of a mature listing (it answers "Mature content hidden for user") from anyone not signed in to the fab.com website, and JamFabSync only has an Epic sign-in. For those packs, `fab.json` has `"tags": null` and `"changelog": null`, and the license says it is mature and that its store page was hidden, with the Unreal Engine only and AI training fields unknown. The packs themselves download normally. A possible fix is a browser button that, while you are signed in to fab.com, reads these store pages and hands them to JamFabSync.
