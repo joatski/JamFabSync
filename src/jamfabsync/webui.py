@@ -336,7 +336,7 @@ def choose_items(cfg, state_dir, pending, many_accounts, chooser=None):
 
     srv = LocalPage({("GET", ""): lambda b, q: (200, HTML, chk["page"]), ("POST", "/save"): save})
     log("\nThe checklist of %d items not yet downloaded is open in your browser:\n  %s" % (chk["count"], srv.url))
-    log("Tick what you want, then press Save (or Save and download). Ctrl+C here to give up.")
+    log("Tick what you want, then press Save (or Download selected). Ctrl+C here to give up.")
     open_in_browser(srv.url)
     if not serve_until(srv, done):
         raise KeyboardInterrupt

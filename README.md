@@ -72,7 +72,7 @@ Each row of the checklist has a thumbnail, a link to the store page, the item's 
 The category filter follows Fab's own hierarchy: type › category › sub-category, for example 3D › Characters & Creatures › Humans. It shows how many items and how much space each branch holds, and picking a branch includes everything under it.
 
 - **Save** keeps your choice. Download it later with **Download chosen** in the window, or `sync --selected`.
-- **Save and download** starts downloading straight away.
+- **Download selected** saves your choice and starts downloading it straight away.
 
 The first plan is slow: it makes a few requests per item to look up each pack's size (which means downloading its manifest, up to a few MB for big packs), each item's list of formats, and Fab's category list. Later plans reuse what was looked up for a week (see `formats_cache_days` under [Settings](#settings)), so they are much quicker.
 
