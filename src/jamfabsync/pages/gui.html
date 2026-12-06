@@ -167,6 +167,7 @@
         <textarea id="code" placeholder='{"redirectUrl":"...","authorizationCode":"..."}'></textarea>
         <div class="actions"><button class="primary" id="signIn">Sign in</button></div>
         <div class="err" id="loginErr"></div>
+        <div class="small" id="loginMsg"></div>
         <p class="muted small">Your password is only typed on Epic's own page. Sign-ins are kept in Windows Credential Manager.</p>
       </div>
     </div>
@@ -211,6 +212,7 @@
 /*COMMON_JS*/
 const DATA = /*DATA*/null;
 const base = location.pathname.replace(/\/$/, "");
+let signingIn = false;
 let state = {}, since = 0, lastChecklist = null, loaded = false, libraryStale = false, lastEnded = null;
 
 const $ = id => document.getElementById(id);
@@ -254,10 +256,13 @@ for (const b of document.querySelectorAll("[data-run]")) b.addEventListener("cli
 $("openLogin").href = DATA.loginUrl;
 $("signIn").addEventListener("click", async () => {
   $("loginErr").textContent = "";
+  $("loginMsg").textContent = "";
   try {
     await post("/api/login", {code: $("code").value});
     $("code").value = "";
-    show("output");
+    signingIn = true;                    // stay here: render() says how it went, and the account appears above
+    $("loginMsg").textContent = "Signing in...";
+    refresh();
   } catch (e) { $("loginErr").textContent = e.message; }
 });
 $("incOpen").addEventListener("click", () => {
@@ -369,6 +374,11 @@ function render() {
   for (const b of document.querySelectorAll("[data-run], #signIn")) b.disabled = !!running;
 
   if (s.loginUrl) $("openLogin").href = s.loginUrl;      // follows a change to the setting
+  if (signingIn && job && job.title === "Sign in" && !running) {
+    signingIn = false;
+    if (job.code === 0) $("loginMsg").textContent = "Signed in. The account is listed above.";
+    else { $("loginMsg").textContent = ""; $("loginErr").textContent = "That sign-in was not accepted; the Output tab says why. Codes work once and expire after a few minutes: open the sign-in page again for a new one."; }
+  }
   $("setup").hidden = !(s.problems && s.problems.length);
   $("setupText").textContent = (s.problems || []).join(" ");
 
