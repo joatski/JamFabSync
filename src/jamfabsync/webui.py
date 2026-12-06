@@ -1,4 +1,5 @@
 """The local web pages: the window, the checklist and the settings page."""
+import concurrent.futures as cf
 import json
 import os
 import shutil
@@ -12,7 +13,7 @@ from .core import sync_running, take_lock, json_reply, CMD, PAGES, all_records, 
 from .net import Net
 from .settings import DEFAULTS, check_config, load_config, load_settings, save_settings_from_page, settings_page_data, user_settings_path
 from .accounts import account_label, list_accounts, login_with_pasted
-from .install import check_install, install, installed_in, recent_projects
+from .install import check_install, install, installed_in, read_installs, recent_projects
 from .download import size_cache
 from .fab import choose_version, format_files, format_wanted, listing_uid, LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir, listed_build, pack_status
 
@@ -141,19 +142,20 @@ def library_items(cfg, accounts=None):
     return items
 
 
-def estimated_size(cfg, state_dir, item):
+def estimated_size(cfg, state_dir, item, read=read_json):
     """{"bytes", "complete"} for what downloading an item would take, from sizes looked up before (by a plan);
-    complete is False when part of it is not known. None when nothing is known. Makes no requests."""
+    complete is False when part of it is not known. None when nothing is known. Makes no requests.
+    read: read_json, or something that answers the same way more quickly (see library_data)."""
     total, known, unknown = 0, False, False
     pv, _, _ = choose_version(item, parse_version(cfg["target_engine_version"]), cfg["when_only_newer"])
     if pv and format_wanted(cfg, "unreal-engine"):
-        got = read_json(size_cache(state_dir, item, pv), None)
+        got = read(size_cache(state_dir, item, pv), None)
         if got and got.get("bytes") is not None:
             total, known = total + got["bytes"], True
         else:
             unknown = True
     uid = listing_uid(item)
-    saved = read_json(os.path.join(state_dir, "formats", "%s.json" % uid), None) if uid else None
+    saved = read(os.path.join(state_dir, "formats", "%s.json" % uid), None) if uid else None
     if saved:
         for _, _, f in format_files(cfg, saved.get("formats") or []):
             if f.get("fileSize"):
@@ -179,6 +181,9 @@ def update_of(cfg, item, state):
     return {"update": "build", "newer-version": "version"}.get(pack_status(cfg, rec, pv))
 
 
+READ_CACHE = {}         # path: ((mtime, size), what read_json gave) for library_data's looked-up sizes and formats
+
+
 def library_data(cfg, incomplete=()):
     """Everything in the signed-in accounts' libraries (as last read from Fab), with what of it is on disk,
     for the Library tab. Reads only saved data; makes no requests. incomplete: ids of unfinished downloads."""
@@ -198,6 +203,32 @@ def library_data(cfg, incomplete=()):
                                                                               or "files"),
                                                            "bytes": rec.get("bytes") or 0,
                                                            "when": rec.get("downloaded")})
+    # The download folder can be on a network drive, where every file opened costs a round trip: list the
+    # folders of looked-up sizes and formats once (most items have no file there), read the installs once,
+    # and read the size files that are there side by side.
+    # What was read is kept (READ_CACHE) and read again only when the listing shows the file changed.
+    def listed(sub):
+        try:
+            with os.scandir(lp(os.path.join(state_dir, sub))) as it:
+                return {e.name: (e.stat().st_mtime_ns, e.stat().st_size) for e in it}
+        except OSError:
+            return {}
+    present = {sub: listed(sub) for sub in ("sizes", "formats")}
+
+    def read(path, default):
+        stamp = present.get(os.path.basename(os.path.dirname(path)), {}).get(os.path.basename(path))
+        if stamp is None:
+            return default
+        hit = READ_CACHE.get(path)
+        if not hit or hit[0] != stamp:
+            hit = READ_CACHE[path] = (stamp, read_json(path, None))
+        return default if hit[1] is None else hit[1]
+    with cf.ThreadPoolExecutor(32) as pool:
+        estimates = dict(zip([it["assetId"] for it in items], pool.map(
+            lambda it: None if on_disk.get(it["assetId"]) else estimated_size(cfg, state_dir, it, read), items)))
+    installs = read_installs(cfg)
+    names = {n for ns in folders.values() for n in ns}
+
     entries = []
     for it in items:
         here = folders.get(it["assetId"][:8].lower()) or []
@@ -212,7 +243,7 @@ def library_data(cfg, incomplete=()):
             "thumb": thumbnail(it), "path": it.get("_catpath") or ["Other"], "seller": it.get("seller") or "",
             "account": it["_account"] if len(accounts) > 1 else None,
             "downloads": downloads, "bytes": sum(d["bytes"] for d in downloads),
-            "estimate": None if downloads else estimated_size(cfg, state_dir, it),
+            "estimate": None if downloads else estimates[it["assetId"]],
             "when": max((d["when"] or "" for d in downloads), default=""),
             "versions": [v.replace("UE_", "") for v in versions],
             "incomplete": it["assetId"] in incomplete,
@@ -220,9 +251,10 @@ def library_data(cfg, incomplete=()):
                                and it.get("distributionMethod") != "COMPLETE_PROJECT"),
             "completeProject": it.get("distributionMethod") == "COMPLETE_PROJECT",
             "update": update_of(cfg, it, state),
-            "installedIn": installed_in(cfg, it["assetId"], state.get("assets", {}).get(it["assetId"])),
+            "installedIn": installed_in(cfg, it["assetId"], state.get("assets", {}).get(it["assetId"]), installs),
             "order": it.get("_order", 1e9),
-            "folder": os.path.basename(item_dir(cfg, it)) if os.path.isdir(lp(item_dir(cfg, it))) else None})
+            # from the listing of the download folder (an item's folder carries its id), not a look per item
+            "folder": os.path.basename(item_dir(cfg, it)) if os.path.basename(item_dir(cfg, it)) in names else None})
     return {"items": entries, "outputDir": cfg["output_dir"], "free": free_space(cfg["output_dir"]),
             "accounts": len(accounts)}
 

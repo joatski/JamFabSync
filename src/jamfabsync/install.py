@@ -404,9 +404,15 @@ def older_build(install_record, download_record):
         and install_record["engineVersion"] != download_record["engineVersion"])
 
 
-def installed_in(cfg, asset_id, download_record=None):
+def read_installs(cfg):
+    """Every install, as installed_in reads it: read it once for many items (it can be on a slow drive)."""
+    return read_json(installs_path(cfg), {}) or {}
+
+
+def installed_in(cfg, asset_id, download_record=None, installs=None):
     """Projects this item was installed into: [{project, when, engineVersion, folder, older}]. older: the
-    download on disk is newer than what was installed (pass the item's download record to know)."""
+    download on disk is newer than what was installed (pass the item's download record to know).
+    installs: what read_installs gave, when asking about many items."""
     return [{"project": v.get("project"), "when": v.get("when"), "engineVersion": v.get("engineVersion"),
              "folder": installed_folder(v), "older": older_build(v, download_record)}
-            for k, v in (read_json(installs_path(cfg), {}) or {}).items() if k.endswith("|" + asset_id)]
+            for k, v in (read_installs(cfg) if installs is None else installs).items() if k.endswith("|" + asset_id)]
