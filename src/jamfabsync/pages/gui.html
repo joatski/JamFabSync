@@ -51,10 +51,13 @@
   .small { font-size: 12px; }
   .big { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; }
   .stats { display: flex; gap: 26px; flex-wrap: wrap; margin: 4px 0 8px; }
-  input, select, button, textarea { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+  input, select, button, textarea, a.button { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
   textarea { width: 100%; min-height: 64px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
   button { cursor: pointer; }
-  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  /* a link that does what a button would (opens a page): looks like one, and the browser treats it as a link */
+  a.button { display: inline-block; text-decoration: none; cursor: pointer; font-size: 14px; }
+  a.button:hover, button:not(:disabled):hover { filter: brightness(1.08); }
+  button.primary, a.button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
   button.danger { color: var(--warn); }
   button:disabled { opacity: .5; cursor: default; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
@@ -156,7 +159,8 @@
         <div id="accounts"><p class="muted">Loading...</p></div>
         <h2 style="margin-top:18px">Add an account</h2>
         <ol class="small">
-          <li><button id="openLogin">Open the Epic sign-in page</button> and sign in there.
+          <li>Sign in on Epic's own page, which opens in a new tab:
+            <div class="actions"><a class="button primary" id="openLogin" target="_blank" rel="noopener noreferrer">Open the Epic sign-in page &#8599;</a></div>
             To add a different account, sign out of Epic in that browser first, or use a private window.</li>
           <li>The page then shows a short block of text with an <b>authorizationCode</b>. Copy it (or all of it) here:</li>
         </ol>
@@ -246,7 +250,8 @@ for (const b of document.querySelectorAll("[data-run]")) b.addEventListener("cli
   try { await runAction(b.dataset.run); } catch (e) { $("runErr").textContent = e.message; }
 });
 
-$("openLogin").addEventListener("click", () => { if (state.loginUrl) window.open(state.loginUrl, "_blank", "noopener"); });
+// a plain link, with its address from when the page was served: it works at once, whatever /api/state is doing
+$("openLogin").href = DATA.loginUrl;
 $("signIn").addEventListener("click", async () => {
   $("loginErr").textContent = "";
   try {
@@ -363,6 +368,7 @@ function render() {
   $("stop").hidden = !running;
   for (const b of document.querySelectorAll("[data-run], #signIn")) b.disabled = !!running;
 
+  if (s.loginUrl) $("openLogin").href = s.loginUrl;      // follows a change to the setting
   $("setup").hidden = !(s.problems && s.problems.length);
   $("setupText").textContent = (s.problems || []).join(" ");
 

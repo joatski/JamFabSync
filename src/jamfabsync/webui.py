@@ -10,7 +10,7 @@ import webbrowser
 
 from .core import sync_running, take_lock, json_reply, CMD, PAGES, all_records, free_space, parse_version, state_dir_of, Fatal, PROGRESS, log, lp, mb, read_json, safe_id, set_tag, vstr, write_json
 from .net import Net
-from .settings import check_config, load_config, load_settings, save_settings_from_page, settings_page_data, user_settings_path
+from .settings import DEFAULTS, check_config, load_config, load_settings, save_settings_from_page, settings_page_data, user_settings_path
 from .accounts import account_label, list_accounts, login_with_pasted
 from .install import check_install, install, installed_in, recent_projects
 from .download import size_cache
@@ -514,6 +514,13 @@ class Window:
         planned = PROGRESS.planned if mine else set()
         return [e for e in cache["found"] if e["id"] not in planned]
 
+    def login_url(self):
+        """The Epic sign-in page, from the settings (the default one when they cannot be read)."""
+        try:
+            return load_settings(self.args.config)[0]["endpoints"]["login"]
+        except Fatal:
+            return DEFAULTS["endpoints"]["login"]
+
     def look(self, name, fn, wait=0.5):
         """Run fn in the background unless a look of this name is already going on, and wait for it (the new one
         or the one going on) at most `wait` seconds. The page asks for its state every second; on a slow (network)
@@ -711,7 +718,8 @@ class Window:
 
         return {
             ("GET", ""): lambda b, q: (200, HTML, page_with_data("gui.html", {"settingsFile": self.args.config
-                                                                               or user_settings_path()})),
+                                                                               or user_settings_path(),
+                                                                               "loginUrl": self.login_url()})),
             ("GET", "/api/state"): state, ("GET", "/api/output"): output, ("POST", "/api/run"): run,
             ("POST", "/api/login"): login, ("POST", "/api/logout"): logout, ("POST", "/api/stop"): stop,
             ("POST", "/api/incomplete/delete"): delete_incomplete_,
