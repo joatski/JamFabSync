@@ -231,7 +231,12 @@ function fileList(label, files, count) {
 async function check() {
   $("dlgErr").textContent = ""; $("go").hidden = true; checked = null;
   if (!$("proj").value.trim()) { $("dlgErr").textContent = "Pick a project first."; return; }
-  $("report").replaceChildren(el("p", {className: "sub", textContent: "Checking..."}));
+  $("report").replaceChildren(el("p", {className: "busy-note"}, el("span", {className: "spin"}),
+    "Checking the pack and the project..."));
+  $("check").disabled = true;
+  try { await checkNow(); } finally { $("check").disabled = false; }
+}
+async function checkNow() {
   let r;
   try { r = await call("/install/check", {id: target.id, project: $("proj").value}); }
   catch (e) { $("report").replaceChildren(); $("dlgErr").textContent = e.message; return; }

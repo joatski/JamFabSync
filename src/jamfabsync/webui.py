@@ -665,6 +665,7 @@ class Window:
         else:
             out["incomplete"] = [{"id": e["id"], "title": e["title"], "bytes": e["bytes"]} for e in inc]
         out["loginUrl"] = cfg["endpoints"]["login"]
+        out["looking"] = sorted(self.looks)        # still being read in the background: "disk", "incomplete"
         return out
 
     # ---- routes

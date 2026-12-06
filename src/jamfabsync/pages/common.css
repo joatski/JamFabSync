@@ -12,6 +12,12 @@
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
+  /* a small spinning ring, for things still being read or worked on (slow on a network drive) */
+  .spin { display: inline-block; width: 1em; height: 1em; border: 2px solid currentColor; border-right-color: transparent;
+          border-radius: 50%; opacity: .7; vertical-align: -.15em; animation: spin .8s linear infinite; flex: none; }
+  .busy-note { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2.4s; } }
   /* the column a table is sorted by: an arrow up (A to Z, smallest first) or down */
   th.asc::after { content: " \25B2"; font-size: 9px; vertical-align: 1px; }
   th.desc::after { content: " \25BC"; font-size: 9px; vertical-align: 1px; }

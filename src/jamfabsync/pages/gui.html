@@ -42,6 +42,11 @@
   section { display: none; padding: 18px 20px 40px; }
   section.on { display: block; }
   section.fill.on { display: flex; flex-direction: column; height: 100%; padding: 0; }
+  section.fill { position: relative; }
+  /* over a tab's page while it loads (the Library tab reads the download folder, which can take a while) */
+  .loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 10px;
+             background: var(--bg); color: var(--muted); z-index: 1; }
+  .loading .spin { width: 22px; height: 22px; border-width: 3px; }
   iframe { border: 0; width: 100%; flex: 1 1 auto; background: transparent; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; max-width: 1200px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
@@ -89,7 +94,7 @@
 <header>
   <div class="top">
     <h1>JamFabSync</h1>
-    <div class="status"><span class="dot" id="dot"></span><span id="status">Starting...</span></div>
+    <div class="status"><span class="dot" id="dot" hidden></span><span class="spin" id="statusSpin"></span><span id="status">Starting...</span></div>
     <button id="stop" class="danger" hidden>Stop</button>
     <button id="quit">Quit</button>
   </div>
@@ -115,7 +120,7 @@
     </div>
     <div class="grid">
       <div class="card">
-        <h2>Your library</h2>
+        <h2>Your library <span class="busy-note" id="reading" hidden><span class="spin"></span><span id="readingText"></span></span></h2>
         <div class="stats">
           <div><div class="big" id="sItems">-</div><div class="muted small" id="sItemsLabel">library items downloaded</div></div>
           <div><div class="big" id="sDownloads">-</div><div class="muted small">downloads on disk</div></div>
@@ -156,7 +161,7 @@
 
       <div class="card">
         <h2>Accounts</h2>
-        <div id="accounts"><p class="muted">Loading...</p></div>
+        <div id="accounts"><p class="busy-note"><span class="spin"></span>Loading...</p></div>
         <h2 style="margin-top:18px">Add an account</h2>
         <ol class="small">
           <li>Sign in on Epic's own page, which opens in a new tab:
@@ -167,17 +172,19 @@
         <textarea id="code" placeholder='{"redirectUrl":"...","authorizationCode":"..."}'></textarea>
         <div class="actions"><button class="primary" id="signIn">Sign in</button></div>
         <div class="err" id="loginErr"></div>
-        <div class="small" id="loginMsg"></div>
+        <div class="small" id="loginMsg"><span class="spin" id="loginSpin" hidden></span> <span id="loginText"></span></div>
         <p class="muted small">Your password is only typed on Epic's own page. Sign-ins are kept in Windows Credential Manager.</p>
       </div>
     </div>
   </section>
 
   <section id="library" class="fill">
+    <div class="loading" hidden><span class="spin"></span>Reading your library and the download folder...</div>
     <iframe id="libraryFrame" title="Your library"></iframe>
   </section>
 
   <section id="choose" class="fill">
+    <div class="loading" hidden><span class="spin"></span>Loading the checklist...</div>
     <iframe id="chooseFrame" title="Choose what to download"></iframe>
   </section>
 
@@ -192,6 +199,7 @@
   </section>
 
   <section id="settings" class="fill">
+    <div class="loading" hidden><span class="spin"></span>Loading the settings...</div>
     <iframe id="settingsFrame" title="Settings" style="padding: 18px 20px"></iframe>
   </section>
 </main>
@@ -224,14 +232,21 @@ async function post(path, body) {
   return data;
 }
 
+// Load a tab's page, with a spinner over it until it has loaded.
+function load(frame, url) {
+  const cover = frame.previousElementSibling;
+  cover.hidden = false;
+  frame.onload = () => { cover.hidden = true; };
+  frame.src = url;
+}
 function show(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);
   for (const s of document.querySelectorAll("main section")) s.classList.toggle("on", s.id === tab);
-  if (tab === "settings" && !$("settingsFrame").src) $("settingsFrame").src = base + "/config";
-  if (tab === "choose" && !$("chooseFrame").src) $("chooseFrame").src = base + "/choose";
+  if (tab === "settings" && !$("settingsFrame").src) load($("settingsFrame"), base + "/config");
+  if (tab === "choose" && !$("chooseFrame").src) load($("chooseFrame"), base + "/choose");
   if (tab === "library" && (libraryStale || !$("libraryFrame").src)) {
     libraryStale = false;
-    $("libraryFrame").src = base + "/library?t=" + Date.now();
+    load($("libraryFrame"), base + "/library?t=" + Date.now());
   }
   if (tab === "output") scrollLog();
 }
@@ -254,14 +269,18 @@ for (const b of document.querySelectorAll("[data-run]")) b.addEventListener("cli
 
 // a plain link, with its address from when the page was served: it works at once, whatever /api/state is doing
 $("openLogin").href = DATA.loginUrl;
+function loginNote(text, busy) {
+  $("loginText").textContent = text;
+  $("loginSpin").hidden = !busy;
+}
 $("signIn").addEventListener("click", async () => {
   $("loginErr").textContent = "";
-  $("loginMsg").textContent = "";
+  loginNote("", false);
   try {
     await post("/api/login", {code: $("code").value});
     $("code").value = "";
     signingIn = true;                    // stay here: render() says how it went, and the account appears above
-    $("loginMsg").textContent = "Signing in...";
+    loginNote("Signing in...", true);
     refresh();
   } catch (e) { $("loginErr").textContent = e.message; }
 });
@@ -368,6 +387,14 @@ function render() {
   const job = s.job;
   const running = job && job.running;
   $("dot").className = "dot " + (running ? "run" : job ? (job.code === 0 ? "good" : "bad") : "");
+  $("dot").hidden = false; $("statusSpin").hidden = true;      // the first answer is in
+
+  // what is still being read from the download folder (slow on a network drive): say so while it is not known yet
+  const looking = s.looking || [];
+  const reading = looking.includes("disk") && s.downloads == null ? "Reading the download folder..." :
+                  looking.includes("incomplete") && !s.incomplete ? "Checking for unfinished downloads..." : "";
+  $("reading").hidden = !reading;
+  $("readingText").textContent = reading;
   $("status").textContent = running ? job.title + "..." :
     job ? job.title + (job.code === 0 ? ": finished" : ": stopped with problems (see Output)") : "Ready";
   $("stop").hidden = !running;
@@ -376,8 +403,8 @@ function render() {
   if (s.loginUrl) $("openLogin").href = s.loginUrl;      // follows a change to the setting
   if (signingIn && job && job.title === "Sign in" && !running) {
     signingIn = false;
-    if (job.code === 0) $("loginMsg").textContent = "Signed in. The account is listed above.";
-    else { $("loginMsg").textContent = ""; $("loginErr").textContent = "That sign-in was not accepted; the Output tab says why. Codes work once and expire after a few minutes: open the sign-in page again for a new one."; }
+    if (job.code === 0) loginNote("Signed in. The account is listed above.", false);
+    else { loginNote("", false); $("loginErr").textContent = "That sign-in was not accepted; the Output tab says why. Codes work once and expire after a few minutes: open the sign-in page again for a new one."; }
   }
   $("setup").hidden = !(s.problems && s.problems.length);
   $("setupText").textContent = (s.problems || []).join(" ");
@@ -420,7 +447,7 @@ function render() {
   if (chk) $("ccount").textContent = chk.count;
   if (chk && chk.made !== lastChecklist) {
     lastChecklist = chk.made;
-    $("chooseFrame").src = base + "/choose?t=" + chk.made;
+    load($("chooseFrame"), base + "/choose?t=" + chk.made);
     if (loaded) show("choose");          // a plan just finished: go and pick
   }
   if (!loaded && s.settingsFound === false) show("settings");     // nothing set up yet: start there
@@ -428,7 +455,7 @@ function render() {
   if (job && job.ended && job.ended !== lastEnded) {
     if (lastEnded !== null || loaded) libraryStale = true;
     // a finished download makes the checklist out of date: show what the Choose tab now has to say
-    if (loaded && $("chooseFrame").src && !s.checklist) $("chooseFrame").src = base + "/choose?t=" + Date.now();
+    if (loaded && $("chooseFrame").src && !s.checklist) load($("chooseFrame"), base + "/choose?t=" + Date.now());
     lastEnded = job.ended;
     if (libraryStale && $("library").classList.contains("on")) show("library");
   }
@@ -442,6 +469,7 @@ async function refresh() {
   } catch (e) {
     $("status").textContent = "Lost contact with JamFabSync. Is its window still open?";
     $("dot").className = "dot bad";
+    $("dot").hidden = false; $("statusSpin").hidden = true;
   }
 }
 async function pull() {
