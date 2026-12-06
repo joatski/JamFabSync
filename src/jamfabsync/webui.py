@@ -14,7 +14,7 @@ from .settings import check_config, load_config, load_settings, save_settings_fr
 from .accounts import account_label, list_accounts, login_with_pasted
 from .install import check_install, install, installed_in, recent_projects
 from .download import size_cache
-from .fab import choose_version, format_files, format_wanted, listing_uid, LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir, pack_status
+from .fab import choose_version, format_files, format_wanted, listing_uid, LABEL, add_category_paths, delete_incomplete, existing_folders, incomplete_downloads, fab_url, get_category_tree, item_dir, listed_build, pack_status
 
 
 HTML = "text/html; charset=utf-8"
@@ -169,8 +169,14 @@ def update_of(cfg, item, state):
     """What kind of update Fab has for a downloaded pack: "build" (the seller uploaded a new build), "version"
     (a version closer to your engine appeared) or None."""
     pv, _, _ = choose_version(item, parse_version(cfg["target_engine_version"]), cfg["when_only_newer"])
-    return {"update": "build", "newer-version": "version"}.get(
-        pack_status(cfg, state.get("assets", {}).get(item["assetId"]), pv))
+    rec = state.get("assets", {}).get(item["assetId"])
+    if not rec or not pv:
+        return None
+    built = listed_build(cfg, pv)
+    if rec.get("artifactId") == pv["artifactId"] and not (built and rec.get("buildVersion")
+                                                          and rec["buildVersion"] != built):
+        return None     # what Fab lists is what was downloaded: no need to look at the (maybe slow) drive
+    return {"update": "build", "newer-version": "version"}.get(pack_status(cfg, rec, pv))
 
 
 def library_data(cfg, incomplete=()):
@@ -430,6 +436,8 @@ class Window:
         self.disk = {}
         self.library = {}
         self.incomplete_cache = None
+        self.looks = {}                     # name: an Event set when that look in the background ends (see look)
+        self.disk_summary = None            # what summary says about the download folder, from the last look
         self.after_download = None          # how the last download ended (its exit code), for the Choose tab
 
     # ---- jobs
@@ -482,24 +490,103 @@ class Window:
 
     # ---- what the page shows
     def incomplete(self, cfg):
-        """Unfinished downloads that are not part of a sync running now; None when a sync runs elsewhere.
-        Looked up again after each job, and at most every 30 seconds."""
+        """Unfinished downloads that are not part of a sync running now; None when a sync runs elsewhere or
+        the first look is still going on. Looked up again after each job, and at most every 30 seconds.
+        The look happens in the background, one at a time: on a slow (network) drive it can take minutes,
+        and the page asks every second, so it must neither wait for it nor start another."""
         if not cfg["output_dir"]:
             return []
         job = self.job
         mine = bool(job and not job.get("ended"))
-        stamp = (job or {}).get("ended")
+        key = ((job or {}).get("ended"), cfg["output_dir"])
         cache = self.incomplete_cache
-        if not cache or cache["stamp"] != stamp or time.time() - cache["at"] > 30:
-            other = not mine and sync_running(state_dir_of(cfg))
-            found = None if other else incomplete_downloads(cfg, library_items(cfg))
-            cache = self.incomplete_cache = {"stamp": stamp, "at": time.time(), "found": found}
-        if cache["found"] is None:
+        if cache and cache["key"][1] != cfg["output_dir"]:
+            cache = None                        # another download folder: what was found is not about it
+        if not cache or cache["key"] != key or time.time() - cache["at"] > 30:
+            self.look_for_incomplete(cfg, key, mine)
+            cache = self.incomplete_cache
+            if cache and cache["key"][1] != cfg["output_dir"]:
+                cache = None
+        if not cache or cache["found"] is None:
             return None
         if mine and ACTIONS_BY_TITLE.get(job["title"], [""])[0] == "sync" and not PROGRESS.planned:
             return None                         # a download just starting: what it covers is not known yet
         planned = PROGRESS.planned if mine else set()
         return [e for e in cache["found"] if e["id"] not in planned]
+
+    def look(self, name, fn, wait=0.5):
+        """Run fn in the background unless a look of this name is already going on, and wait for it (the new one
+        or the one going on) at most `wait` seconds. The page asks for its state every second; on a slow (network)
+        drive a look can take far longer, and the page must neither wait for it nor start one look after another."""
+        with self.lock:
+            done = self.looks.get(name)
+            if done is None:
+                done = self.looks[name] = threading.Event()
+
+                def run():
+                    try:
+                        fn()
+                    finally:
+                        with self.lock:
+                            self.looks.pop(name, None)
+                        done.set()
+                threading.Thread(target=run, daemon=True).start()
+        done.wait(wait)
+
+    def look_for_incomplete(self, cfg, key, mine):
+        """Look for unfinished downloads (see look)."""
+        def find():
+            try:
+                other = not mine and sync_running(state_dir_of(cfg))
+                found = None if other else incomplete_downloads(cfg, library_items(cfg))
+                self.incomplete_cache = {"key": key, "at": time.time(), "found": found}
+            except Exception:
+                # keep what was found before (or nothing known); try again in 30 seconds rather than at once
+                old = self.incomplete_cache
+                self.incomplete_cache = {"key": key, "at": time.time(),
+                                         "found": old["found"] if old and old["key"][1] == key[1] else None}
+        self.look("incomplete", find)
+
+    def disk_part(self, cfg, account_ids):
+        """What summary says about the download folder. Runs in one look at a time (see look), so the caches it
+        keeps (self.disk, self.library) are only ever touched by one thread."""
+        out = {}
+        state_dir = state_dir_of(cfg)
+        path = os.path.join(state_dir, "state.json")
+        try:
+            stamp = os.path.getmtime(lp(path))
+        except OSError:
+            stamp = None
+        if self.disk.get("path") != path or self.disk["stamp"] != stamp:
+            state = read_json(path, {"assets": {}}) if stamp else {"assets": {}}
+            recs = all_records(state)
+            self.disk = {"path": path, "stamp": stamp, "downloads": len(recs),
+                         "bytes": sum(r.get("bytes", 0) for r in recs),
+                         "ids": {r.get("assetId") for r in recs if r.get("assetId")}, "state": state}
+        out["downloads"], out["bytes"] = self.disk["downloads"], self.disk["bytes"]
+        # items in the libraries of the signed-in accounts, as last read from Fab
+        libs = [os.path.join(state_dir, "library-%s.json" % safe_id(a)) for a in account_ids]
+        lstamp = (libs, tuple(os.path.getmtime(lp(f)) if os.path.exists(lp(f)) else None for f in libs))
+        if self.library.get("stamp") != lstamp:
+            items = []
+            for f in libs:
+                items += [it for it in read_json(f, []) if isinstance(it, dict) and it.get("assetId")]
+            self.library = {"stamp": lstamp, "ids": {it["assetId"] for it in items}, "items": items}
+        lib = self.library
+        key = (lstamp, path, stamp, cfg["target_engine_version"], cfg["when_only_newer"])
+        if lib.get("updatesFor") != key:
+            lib["updates"] = len({it["assetId"] for it in lib["items"] if update_of(cfg, it, self.disk["state"])})
+            lib["updatesFor"] = key
+        out["updates"] = lib["updates"]
+        if lib["ids"]:
+            out["known"] = len(lib["ids"])
+            out["itemsDownloaded"] = len(lib["ids"] & self.disk["ids"])
+        out["selected"] = len(read_json(os.path.join(state_dir, "selection.json"), {}).get("assetIds") or [])
+        try:
+            out["free"] = free_space(cfg["output_dir"])
+        except OSError:
+            out["free"] = None
+        return out
 
     def summary(self):
         try:
@@ -512,41 +599,19 @@ class Window:
         except Fatal as e:
             out["accounts"], out["accountProblem"] = [], str(e)
         if cfg["output_dir"]:
-            state_dir = state_dir_of(cfg)
-            path = os.path.join(state_dir, "state.json")
-            try:
-                stamp = os.path.getmtime(lp(path))
-            except OSError:
-                stamp = None
-            if "stamp" not in self.disk or self.disk["stamp"] != stamp:
-                state = read_json(path, {"assets": {}}) if stamp else {"assets": {}}
-                recs = all_records(state)
-                self.disk = {"stamp": stamp, "downloads": len(recs), "bytes": sum(r.get("bytes", 0) for r in recs),
-                             "ids": {r.get("assetId") for r in recs if r.get("assetId")}, "state": state}
-            out["downloads"], out["bytes"] = self.disk["downloads"], self.disk["bytes"]
-            # items in the libraries of the signed-in accounts, as last read from Fab
-            libs = [os.path.join(state_dir, "library-%s.json" % safe_id(a["id"])) for a in out["accounts"]]
-            lstamp = tuple(os.path.getmtime(lp(f)) if os.path.exists(lp(f)) else None for f in libs)
-            if self.library.get("stamp") != lstamp:
-                ids, items = set(), []
-                for f in libs:
-                    items += [it for it in read_json(f, []) if isinstance(it, dict) and it.get("assetId")]
-                ids = {it["assetId"] for it in items}
-                self.library = {"stamp": lstamp, "ids": ids, "items": items}
-            key = (lstamp, stamp, cfg["target_engine_version"], cfg["when_only_newer"])
-            if self.library.get("updatesFor") != key:
-                self.library["updatesFor"] = key
-                self.library["updates"] = len({it["assetId"] for it in self.library["items"]
-                                               if update_of(cfg, it, self.disk["state"])})
-            out["updates"] = self.library["updates"]
-            if self.library["ids"]:
-                out["known"] = len(self.library["ids"])
-                out["itemsDownloaded"] = len(self.library["ids"] & self.disk["ids"])
-            out["selected"] = len(read_json(os.path.join(state_dir, "selection.json"), {}).get("assetIds") or [])
-            try:
-                out["free"] = free_space(cfg["output_dir"])
-            except OSError:
-                out["free"] = None
+            # everything here reads the download folder, which may be on a slow network drive: look in the
+            # background, and say what the last look found (left out until there is one for this folder)
+            key = (cfg["output_dir"], tuple(a["id"] for a in out["accounts"]))
+
+            def look():
+                try:
+                    self.disk_summary = {"key": key, "out": self.disk_part(cfg, key[1])}
+                except Exception:
+                    pass                        # keep what the last look found; the next request tries again
+            self.look("disk", look)
+            got = self.disk_summary
+            if got and got["key"] == key:
+                out.update(got["out"])
         job = self.job
         if job:
             out["job"] = {"title": job["title"], "running": not job.get("ended"), "code": job.get("code"),
@@ -557,7 +622,7 @@ class Window:
             out["checklist"] = {"count": self.checklist["count"], "made": self.checklist["made"]}
         inc = self.incomplete(cfg)
         if inc is None:
-            out["incompleteHidden"] = True         # a sync started elsewhere: its work in progress is not known
+            out["incompleteHidden"] = True         # not known: a sync started elsewhere, or still looking
         else:
             out["incomplete"] = [{"id": e["id"], "title": e["title"], "bytes": e["bytes"]} for e in inc]
         out["loginUrl"] = cfg["endpoints"]["login"]

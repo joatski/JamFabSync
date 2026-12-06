@@ -786,6 +786,18 @@ def main():
         page.close()
     assert not os.path.exists(part) and win.summary()["incomplete"] == []
 
+    # on a slow drive the window's state does not wait for the download folder, nor start look after look
+    slow, calls = threading.Event(), []
+    real_disk_part = win.disk_part
+    win.disk_part = lambda *a: (calls.append(1), slow.wait(10), real_disk_part(*a))[2]
+    t0 = time.time()
+    for _ in range(4):
+        st = win.summary()
+        assert st["accounts"] is not None and "updates" in st, "the last look's figures are kept meanwhile"
+    assert time.time() - t0 < 4 and len(calls) == 1, (time.time() - t0, calls)
+    slow.set()
+    win.disk_part = real_disk_part
+
     settings_test(work, out, base)
     srv.shutdown()
     return work
